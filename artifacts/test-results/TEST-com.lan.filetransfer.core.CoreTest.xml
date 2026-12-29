@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.lan.filetransfer.core.CoreTest" tests="21" skipped="1" failures="0" errors="0" timestamp="2026-12-29T07:56:25" hostname="ELISESTK" time="0.366">
+  <properties/>
+  <testcase name="rangeForms" classname="com.lan.filetransfer.core.CoreTest" time="0.021"/>
+  <testcase name="corruptionWithoutBackupDoesNotSilentlyClear" classname="com.lan.filetransfer.core.CoreTest" time="0.042"/>
+  <testcase name="interruptedTrashTransactionRestored" classname="com.lan.filetransfer.core.CoreTest" time="0.023"/>
+  <testcase name="stableIdsPersistAndDoNotUseIndexes" classname="com.lan.filetransfer.core.CoreTest" time="0.032"/>
+  <testcase name="invalidRanges" classname="com.lan.filetransfer.core.CoreTest" time="0.002"/>
+  <testcase name="unshareDoesNotDeleteOriginal" classname="com.lan.filetransfer.core.CoreTest" time="0.032"/>
+  <testcase name="leasePreventsMutation" classname="com.lan.filetransfer.core.CoreTest" time="0.023"/>
+  <testcase name="autoRenamePreservesFinalExtension" classname="com.lan.filetransfer.core.CoreTest" time="0.036"/>
+  <testcase name="formatSize" classname="com.lan.filetransfer.core.CoreTest" time="0.007"/>
+  <testcase name="safReadOnlyButCanUnshare" classname="com.lan.filetransfer.core.CoreTest" time="0.017"/>
+  <testcase name="metadataWriteFailureRollsBackFinalFile" classname="com.lan.filetransfer.core.CoreTest" time="0.012"/>
+  <testcase name="canonicalTraversalRejected" classname="com.lan.filetransfer.core.CoreTest" time="0.002"/>
+  <testcase name="filenameBoundPreservesEmoji" classname="com.lan.filetransfer.core.CoreTest" time="0.012"/>
+  <testcase name="cleanChineseSpacesEmojiAndExtensions" classname="com.lan.filetransfer.core.CoreTest" time="0.003"/>
+  <testcase name="abandonedUploadNeverPublishes" classname="com.lan.filetransfer.core.CoreTest" time="0.006"/>
+  <testcase name="emptyFileIsARealSuccessfulFile" classname="com.lan.filetransfer.core.CoreTest" time="0.012"/>
+  <testcase name="jsonRoundTripAndInvalidInput" classname="com.lan.filetransfer.core.CoreTest" time="0.008"/>
+  <testcase name="cleanDangerousNames" classname="com.lan.filetransfer.core.CoreTest" time="0.004"/>
+  <testcase name="corruptionRecoversLastValidBackup" classname="com.lan.filetransfer.core.CoreTest" time="0.027"/>
+  <testcase name="symlinkEscapeRejectedWhenSupported" classname="com.lan.filetransfer.core.CoreTest" time="0.027">
+    <skipped/>
+  </testcase>
+  <testcase name="failedUploadCleansPart" classname="com.lan.filetransfer.core.CoreTest" time="0.011"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

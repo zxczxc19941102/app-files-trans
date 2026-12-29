@@ -1,0 +1,248 @@
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\AndroidManifest.xml:11: Warning: The attribute android:allowBackup is deprecated from Android 12 and higher and may be removed in future versions. Consider adding the attribute android:dataExtractionRules specifying an @xml resource which configures cloud backups and device transfers on Android 12 and higher. [DataExtractionRules]
+        android:icon="@drawable/ic_app" android:allowBackup="false" android:supportsRtl="true"
+                                                             ~~~~~
+
+   Explanation for issues of type "DataExtractionRules":
+   Before Android 12, the attributes android:allowBackup and
+   android:fullBackupContent were used to configure all forms of backup,
+   including cloud backups, device-to-device transfers and adb backup.
+
+   In Android 12 and higher, these attributes have been deprecated and will
+   only apply to cloud backups. You should instead use the attribute
+   android:dataExtractionRules, specifying an @xml resource that configures
+   which files to back up, for cloud backups and for device-to-device
+   transfers, separately. If your minSdkVersion supports older versions,
+   you'll still want to specify an android:fullBackupContent resource if the
+   default behavior is not right for your app.
+
+   https://developer.android.com/about/versions/12/backup-restore#xml-changes
+   https://goo.gle/DataExtractionRules
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\java\com\lan\filetransfer\TransferService.java:55: Warning: Provide a timeout when requesting a wakelock with PowerManager.Wakelock.acquire(long timeout). This will ensure the OS will cleanup any wakelocks that last longer than you intend, and will save your user's battery. [WakelockTimeout]
+        if(pm!=null){cpu=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"lantransfer:server");cpu.setReferenceCounted(false);cpu.acquire();}
+                                                                                                                            ~~~~~~~~~~~~~
+
+   Explanation for issues of type "WakelockTimeout":
+   Wakelocks have two acquire methods: one with a timeout, and one without.
+   You should generally always use the one with a timeout. A typical timeout
+   is 10 minutes. If the task takes longer than it is critical that it happens
+   (i.e. can't use JobScheduler) then maybe they should consider a foreground
+   service instead (which is a stronger run guarantee and lets the user know
+   something long/important is happening).
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\java\com\lan\filetransfer\MainActivity.java:160: Warning: It will always be more efficient to use more specific change events if you can. Rely on notifyDataSetChanged as a last resort. [NotifyDataSetChanged]
+        void set(List<SharedFile> value){data=value;notifyDataSetChanged();}
+                                                    ~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "NotifyDataSetChanged":
+   The RecyclerView adapter's onNotifyDataSetChanged method does not specify
+   what about the data set has changed, forcing any observers to assume that
+   all existing items and structure may no longer be valid. `LayoutManager`s
+   will be forced to fully rebind and relayout all visible views.
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:34: Warning: This tag and its children can be replaced by one <TextView/> and a compound drawable [UseCompoundDrawables]
+<LinearLayout android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+ ~~~~~~~~~~~~
+
+   Explanation for issues of type "UseCompoundDrawables":
+   A LinearLayout which contains an ImageView and a TextView can be more
+   efficiently handled as a compound drawable (a single TextView, using the
+   drawableTop, drawableLeft, drawableRight and/or drawableBottom attributes
+   to draw one or more images adjacent to the text).
+
+   If the two widgets are offset from each other with margins, this can be
+   replaced with a drawablePadding attribute.
+
+   There's a lint quickfix to perform this conversion in the Eclipse plugin.
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:3: Warning: Nested weights are bad for performance [NestedWeights]
+<ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1.08" android:fillViewport="true" android:background="#169778">
+                                                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "NestedWeights":
+   Layout weights require a widget to be measured twice. When a LinearLayout
+   with non-zero weights is nested inside another LinearLayout with non-zero
+   weights, then the number of measurements increase exponentially.
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:1: Warning: Possible overdraw: Root element paints background #FFFFFF with a theme that also paints a background (inferred theme is @style/AppTheme) [Overdraw]
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#FFFFFF">
+                                                                                                                                                                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\item_file.xml:1: Warning: Possible overdraw: Root element paints background ?android:attr/selectableItemBackground with a theme that also paints a background (inferred theme is @style/AppTheme) [Overdraw]
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="70dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="?android:attr/selectableItemBackground">
+                                                                                                                                                                                                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "Overdraw":
+   If you set a background drawable on a root view, then you should use a
+   custom theme where the theme background is null. Otherwise, the theme
+   background will be painted first, only to have your custom background
+   completely cover it; this is called "overdraw".
+
+   NOTE: This detector relies on figuring out which layouts are associated
+   with which activities based on scanning the Java code, and it's currently
+   doing that using an inexact pattern matching algorithm. Therefore, it can
+   incorrectly conclude which activity the layout is associated with and then
+   wrongly complain that a background-theme is hidden.
+
+   If you want your custom background on multiple pages, then you should
+   consider making a custom theme with your custom background and just using
+   that theme instead of a root element background.
+
+   Of course it's possible that your custom drawable is translucent and you
+   want it to be mixed with the background. However, you will get better
+   performance if you pre-mix the background with your drawable and use that
+   resulting image or color as a custom theme background instead.
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\java\com\lan\filetransfer\AppState.java:56: Warning: Consider also using StorageManager#getAllocatableBytes and allocateBytes which will consider clearable cached data [UsableSpace]
+        return TransferServer.map("running",TransferService.running,"addresses",addresses,"freeBytes",repository.root().getUsableSpace(),"sharedCount",repository.list().size());
+                                                                                                                        ~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\java\com\lan\filetransfer\MainActivity.java:79: Warning: Consider also using StorageManager#getAllocatableBytes and allocateBytes which will consider clearable cached data [UsableSpace]
+                long free=s.repository().root().getUsableSpace();String root=s.repository().root().getAbsolutePath(),warning=s.repository().warning();
+                                                ~~~~~~~~~~~~~~
+
+   Explanation for issues of type "UsableSpace":
+   When you need to allocate disk space for large files, consider using the
+   new allocateBytes(FileDescriptor, long) API, which will automatically clear
+   cached files belonging to other apps (as needed) to meet your request.
+
+   When deciding if the device has enough disk space to hold your new data,
+   call getAllocatableBytes(UUID) instead of using getUsableSpace(), since the
+   former will consider any cached data that the system is willing to clear on
+   your behalf.
+
+   Note that these methods require API level 26. If your app is running on
+   older devices, you will probably need to use both APIs, conditionally
+   switching on Build.VERSION.SDK_INT. Lint only looks in the same compilation
+   unit to see if you are already using both APIs, so if it warns even though
+   you are already using the new API, consider moving the calls to the same
+   file or suppressing the warning.
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:39: Warning: Avoid using sizes smaller than 11sp: 10sp [SmallSp]
+<TextView android:id="@+id/storage" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="12dp" android:paddingVertical="5dp" android:textColor="#7D8D86" android:textSize="10sp" android:maxLines="2" android:ellipsize="middle" />
+                                                                                                                                                                                                        ~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SmallSp":
+   Avoid using sizes smaller than 11sp.
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\java\com\lan\filetransfer\MainActivity.java:65: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+        ((TextView)findViewById(R.id.about_text)).setText("文件传输助手\n版本 V"+BuildConfig.VERSION_NAME+"\n\n固定端口：12123\n\n1. 手机与电脑连接同一WiFi，或电脑连接手机热点。\n2. 点击启动服务，在电脑浏览器输入手机显示的完整地址。\n3. 点击＋导入多个本地文件；电脑上传的文件自动加入共享列表。\n4. 取消共享只移除记录，不删除原文件。只有APP接收的文件可以重命名或删除。\n\n安全提示\nHTTP未加密，仅适用于可信局域网。不要映射到公网；网络内其他设备可读取共享文件、上传和管理接收文件。\n\n连接排查\n检查双方网段、WiFi/AP隔离、访客网络和防火墙；关闭VPN后重试。热点需保持开启。\n\n后台运行\n可按需允许通知与电池后台运行。系统和厂商省电策略仍可能中断服务；停止后需重新启动。\n\n接收目录位于应用专属外部存储Received。可通过文件项的系统分享功能导出。卸载APP将删除接收文件，请先备份。\n\n所有网页资源离线提供，不自动安装APK或执行任何文件。\n\n点击底部“传电脑”返回。");
+                                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\java\com\lan\filetransfer\MainActivity.java:80: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+                main.post(()->{if(isDestroyed())return;state=s;all=items;availability=ok;storage.setText("接收目录："+root+"\n可用 "+FileNames.size(free)+(warning.isEmpty()?"":" · "+warning));applyList();});
+                                                                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\java\com\lan\filetransfer\MainActivity.java:122: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+        int flags=data.getFlags();status.setText("正在导入 "+uris.size()+" 个文件…");
+                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\java\com\lan\filetransfer\MainActivity.java:164: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+        @Override public void onBindViewHolder(FileHolder h,int position){SharedFile f=data.get(position);h.name.setText(f.displayName);boolean ok=availability.getOrDefault(f.id,false);String date=new SimpleDateFormat("MM-dd HH:mm",Locale.CHINA).format(new Date(f.addedTime));h.meta.setText((ok?FileNames.size(f.size):"文件不可用")+" · "+date+" · "+(f.canModify()?"接收":"SAF"));h.itemView.setAlpha(ok?1f:.55f);h.action.setOnClickListener(v->actions(f));}
+                                                                                                                                                                                                                                                                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SetTextI18n":
+   When calling TextView#setText
+   * Never call Number#toString() to format numbers; it will not handle
+   fraction separators and locale-specific digits properly. Consider using
+   String#format with proper format specifications (%d or %f) instead.
+   * Do not pass a string literal (e.g. "Hello") to display text. Hardcoded
+   text can not be properly translated to other languages. Consider using
+   Android resource strings instead.
+   * Do not build messages by concatenating text chunks. Such messages can not
+   be properly translated.
+
+   https://developer.android.com/guide/topics/resources/localization.html
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:6: Warning: Hardcoded string "120", should use @string resource [HardcodedText]
+<TextView android:layout_width="60dp" android:layout_height="match_parent" android:text="120" android:textStyle="bold" android:textSize="29sp" android:textColor="#A5EC33" android:gravity="center" />
+                                                                           ~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:7: Warning: Hardcoded string "传文件到电脑", should use @string resource [HardcodedText]
+<TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_centerHorizontal="true" android:text="传文件到电脑" android:textSize="20sp" android:textColor="#FFFFFF" android:gravity="center" />
+                                                                                                                          ~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:8: Warning: Hardcoded string "⋮", should use @string resource [HardcodedText]
+<Button android:id="@+id/menu" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentEnd="true" android:text="⋮" android:textSize="30sp" android:textColor="#FFFFFF" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="更多菜单" />
+                                                                                                                             ~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:8: Warning: Hardcoded string "更多菜单", should use @string resource [HardcodedText]
+<Button android:id="@+id/menu" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentEnd="true" android:text="⋮" android:textSize="30sp" android:textColor="#FFFFFF" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="更多菜单" />
+                                                                                                                                                                                                                                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:11: Warning: Hardcoded string "当前局域网访问地址二维码", should use @string resource [HardcodedText]
+<ImageView android:id="@+id/qr" android:layout_width="174dp" android:layout_height="174dp" android:contentDescription="当前局域网访问地址二维码" android:scaleType="fitCenter" />
+                                                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:12: Warning: Hardcoded string "启动后显示访问地址  ▣", should use @string resource [HardcodedText]
+<TextView android:id="@+id/address" android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center" android:singleLine="true" android:ellipsize="middle" android:text="启动后显示访问地址  ▣" android:textSize="12sp" android:textColor="#253E37" android:background="?android:attr/selectableItemBackground" android:contentDescription="点击复制完整访问地址" />
+                                                                                                                                                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:12: Warning: Hardcoded string "点击复制完整访问地址", should use @string resource [HardcodedText]
+<TextView android:id="@+id/address" android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center" android:singleLine="true" android:ellipsize="middle" android:text="启动后显示访问地址  ▣" android:textSize="12sp" android:textColor="#253E37" android:background="?android:attr/selectableItemBackground" android:contentDescription="点击复制完整访问地址" />
+                                                                                                                                                                                                                                                                                                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:15: Warning: Hardcoded string "服务已停止", should use @string resource [HardcodedText]
+<TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="服务已停止" android:textColor="#FFFFFF" android:textSize="12sp" android:layout_marginEnd="8dp" />
+                                                                                                            ~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:16: Warning: Hardcoded string "启动服务", should use @string resource [HardcodedText]
+<Button android:id="@+id/start_stop" android:layout_width="wrap_content" android:layout_height="36dp" android:minHeight="0dp" android:minWidth="80dp" android:text="启动服务" android:textSize="12sp" android:textColor="#FFFFFF" android:backgroundTint="#137B64" />
+                                                                                                                                                      ~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:18: Warning: Hardcoded string "方式1：打开电脑浏览器，输入以上的地址即可互传", should use @string resource [HardcodedText]
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:text="方式1：打开电脑浏览器，输入以上的地址即可互传" android:textSize="12sp" android:textColor="#E2F5EF" android:lineSpacingExtra="3dp" />
+                                                                                                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:19: Warning: Hardcoded string "方式2：打开手机浏览器，扫描以上二维码即可互传", should use @string resource [HardcodedText]
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:layout_marginTop="5dp" android:text="方式2：打开手机浏览器，扫描以上二维码即可互传" android:textSize="12sp" android:textColor="#E2F5EF" />
+                                                                                                                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:24: Warning: Hardcoded string "选择要共享的文件列表", should use @string resource [HardcodedText]
+<TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="7dp" android:text="选择要共享的文件列表" android:textSize="15sp" android:textColor="#263A34" android:textStyle="bold" />
+                                                                                                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:25: Warning: Hardcoded string "⌕", should use @string resource [HardcodedText]
+<Button android:id="@+id/search_toggle" android:layout_width="36dp" android:layout_height="44dp" android:minWidth="0dp" android:padding="0dp" android:text="⌕" android:textSize="25sp" android:contentDescription="搜索与排序" android:background="?android:attr/selectableItemBackgroundBorderless" />
+                                                                                                                                              ~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:25: Warning: Hardcoded string "搜索与排序", should use @string resource [HardcodedText]
+<Button android:id="@+id/search_toggle" android:layout_width="36dp" android:layout_height="44dp" android:minWidth="0dp" android:padding="0dp" android:text="⌕" android:textSize="25sp" android:contentDescription="搜索与排序" android:background="?android:attr/selectableItemBackgroundBorderless" />
+                                                                                                                                                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:26: Warning: Hardcoded string "⊕", should use @string resource [HardcodedText]
+<Button android:id="@+id/add" android:layout_width="40dp" android:layout_height="44dp" android:padding="0dp" android:minWidth="0dp" android:text="⊕" android:textSize="30sp" android:textColor="#27AD87" android:contentDescription="添加共享文件" android:background="?android:attr/selectableItemBackgroundBorderless" />
+                                                                                                                                    ~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:26: Warning: Hardcoded string "添加共享文件", should use @string resource [HardcodedText]
+<Button android:id="@+id/add" android:layout_width="40dp" android:layout_height="44dp" android:padding="0dp" android:minWidth="0dp" android:text="⊕" android:textSize="30sp" android:textColor="#27AD87" android:contentDescription="添加共享文件" android:background="?android:attr/selectableItemBackgroundBorderless" />
+                                                                                                                                                                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:29: Warning: Hardcoded string "搜索当前共享列表", should use @string resource [HardcodedText]
+<EditText android:id="@+id/search" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:singleLine="true" android:inputType="text" android:hint="搜索当前共享列表" android:textSize="14sp" android:importantForAutofill="no" />
+                                                                                                                                                                                ~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:30: Warning: Hardcoded string "排序 ↓", should use @string resource [HardcodedText]
+<Button android:id="@+id/sort" android:layout_width="80dp" android:layout_height="match_parent" android:text="排序 ↓" android:textSize="12sp" android:background="?android:attr/selectableItemBackgroundBorderless" />
+                                                                                                ~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:36: Warning: Hardcoded string "共享文件为空，请先导入", should use @string resource [HardcodedText]
+<TextView android:id="@+id/empty_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="共享文件为空，请先导入" android:textColor="#8C9C96" android:textSize="15sp" />
+                                                                                                                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:46: Warning: Hardcoded string "▱ 传电脑", should use @string resource [HardcodedText]
+<TextView android:id="@+id/nav_transfer" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▱
+                                                                                                                                                            ~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\activity_main.xml:48: Warning: Hardcoded string "ⓘ 关于我们", should use @string resource [HardcodedText]
+<TextView android:id="@+id/nav_about" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ⓘ
+                                                                                                                                                         ~~~~~~~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\item_file.xml:2: Warning: Hardcoded string "▤", should use @string resource [HardcodedText]
+<TextView android:layout_width="36dp" android:layout_height="42dp" android:gravity="center" android:text="▤" android:textSize="28sp" android:textColor="#37A98A" />
+                                                                                            ~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\item_file.xml:7: Warning: Hardcoded string "⋮", should use @string resource [HardcodedText]
+<Button android:id="@+id/file_actions" android:layout_width="44dp" android:layout_height="48dp" android:text="⋮" android:textSize="24sp" android:contentDescription="文件操作" android:background="?android:attr/selectableItemBackgroundBorderless" />
+                                                                                                ~~~~~~~~~~~~~~~~
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\item_file.xml:7: Warning: Hardcoded string "文件操作", should use @string resource [HardcodedText]
+<Button android:id="@+id/file_actions" android:layout_width="44dp" android:layout_height="48dp" android:text="⋮" android:textSize="24sp" android:contentDescription="文件操作" android:background="?android:attr/selectableItemBackgroundBorderless" />
+                                                                                                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "HardcodedText":
+   Hardcoding text attributes directly in layout files is bad for several
+   reasons:
+
+   * When creating configuration variations (for example for landscape or
+   portrait) you have to repeat the actual text (and keep it up to date when
+   making changes)
+
+   * The application cannot be translated to other languages by just adding
+   new translations for existing string resources.
+
+   There are quickfixes to automatically extract this hardcoded string into a
+   resource lookup.
+
+E:\ChatGPTCODE\电脑手机文件传输助手apk\app\src\main\res\layout\item_file.xml:3: Warning: When you define paddingStart you should probably also define paddingEnd for right-to-left symmetry [RtlSymmetry]
+<LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingStart="8dp">
+                                                                                                                                       ~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "RtlSymmetry":
+   If you specify padding or margin on the left side of a layout, you should
+   probably also specify padding on the right side (and vice versa) for
+   right-to-left layout symmetry.
+
+0 errors, 39 warnings

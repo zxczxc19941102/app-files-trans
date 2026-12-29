@@ -1,0 +1,25 @@
+plugins { id 'java-library' }
+java { sourceCompatibility = JavaVersion.VERSION_11; targetCompatibility = JavaVersion.VERSION_11 }
+dependencies { testImplementation 'junit:junit:4.13.2' }
+test { maxParallelForks = 1; maxHeapSize = '64m'; jvmArgs '-XX:ActiveProcessorCount=2'; testLogging { events 'passed', 'skipped', 'failed' } }
+// Windows java @argument-file decoding uses the native code page, not -Dfile.encoding.
+// Stage ONLY compiled test runtime outputs into an ASCII Gradle cache, keeping source in place.
+if (System.getProperty('os.name').toLowerCase().contains('windows') && !projectDir.absolutePath.matches('\\p{ASCII}*')) {
+    def staged = new File(gradle.gradleUserHomeDir, "caches/lan-filetransfer-test/${Integer.toHexString(projectDir.absolutePath.hashCode())}")
+    def stageRuntime = tasks.register('stageAsciiTestRuntime', Sync) {
+        dependsOn tasks.named('testClasses')
+        into staged
+        from(sourceSets.test.output) { into 'test' }
+        from(sourceSets.main.output) { into 'main' }
+        from(configurations.testRuntimeClasspath) { into 'libs' }
+    }
+    tasks.named('test') {
+        dependsOn stageRuntime
+        classpath = files(new File(staged,'test'),new File(staged,'main')) + fileTree(new File(staged,'libs')) { include '*.jar' }
+    }
+}
+
+if (project.hasProperty("testJava")) { tasks.named("test") { executable = project.property("testJava") } }
+
+// Select a documented test bind target when a host loopback filter resets 127.0.0.1.
+tasks.named("test") { systemProperty "lan.test.host", project.findProperty("testHost") ?: "127.0.0.1" }

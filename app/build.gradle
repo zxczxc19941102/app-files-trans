@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+def candidateFile = rootProject.file('candidate-version.properties')
+def v = new Properties()
+v.load(candidateFile.newInputStream())
+android {
+    namespace 'com.lan.filetransfer'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.lan.filetransfer'
+        minSdk 26
+        targetSdk 35
+        versionCode v.getProperty('versionCode').toInteger()
+        versionName v.getProperty('versionName')
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
+    buildFeatures { buildConfig true }
+    lint { abortOnError true; checkReleaseBuilds true }
+}
+dependencies {
+    implementation project(':core')
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'com.google.zxing:core:3.5.3'
+}
