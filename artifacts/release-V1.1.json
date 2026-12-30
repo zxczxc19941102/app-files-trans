@@ -1,0 +1,29 @@
+{
+    "version":  "V1.1",
+    "versionName":  "1.1",
+    "versionCode":  11,
+    "artifact":  "artifacts/app-debug-V1.1.apk",
+    "sizeBytes":  2888829,
+    "sha256":  "c5b825d1f80a4ee53baa290af993a89be86d63dc94b1de9853cc6110320d0bbf",
+    "builtAt":  "2026-12-29T17:22:26.9154797+08:00",
+    "command":  ":core:test -PtestHost=192.168.10.127 --rerun-tasks; :app:assembleDebug :app:lintDebug",
+    "result":  "package_successful_feature_acceptance_incomplete",
+    "checks":  {
+                   "coreTests":  {
+                                     "total":  29,
+                                     "passed":  28,
+                                     "skipped":  1,
+                                     "failed":  0
+                                 },
+                   "androidBuild":  "passed",
+                   "lint":  "passed with 38 warnings",
+                   "apkMetadata":  "package com.lan.filetransfer, versionName 1.1, versionCode 11, minSdk 26, targetSdk 35",
+                   "signature":  "APK Signature Scheme v2 verified",
+                   "deviceInstall":  "not tested; no connected ADB device or running emulator"
+               },
+    "knownFeatureGaps":  [
+                             "Pause/resume and resume after service restart are not implemented",
+                             "Peer device name and cross-device live transfer status are not implemented",
+                             "Read-all-files settings authorization is not implemented; SAF picker remains in use"
+                         ]
+}

@@ -1,7 +1,7 @@
 # APK 测试报告
 
 - **测试日期：** 2026-12-29（Asia/Shanghai）
-- **测试对象：** `artifacts/app-files-trans-debug.apk`
+- **测试对象：** `app/build/outputs/apk/debug/app-debug.apk`
 - **总体结论：** Android 工程构建、Lint、APK 静态包检查和共享 Java 核心 HTTP 集成测试通过；**APK 未安装到 Android 设备/模拟器，Android 端运行可用性未验证**。因此本报告不能作为“手机端验收通过”或发布验收通过的证明。
 
 ## 1. 被测 APK 与构建信息
@@ -80,7 +80,7 @@ JUnit 汇总：**29 项，28 项通过、0 项失败、1 项跳过**。
 
 `lintDebug` 成功，没有阻断构建的错误；报告中有 **39 条 warning**。主要类别包括：硬编码界面文字、`allowBackup` 兼容性提醒、WakeLock 未指定超时、`notifyDataSetChanged` 性能提醒、界面文本拼接及小字号提醒。这些警告未导致本次构建失败，但应在发布前评估并清理。
 
-报告位置：`artifacts/lint-results-debug.txt`（HTML 报告未打包）。
+报告位置：`app/build/reports/lint-results-debug.html` 与 `app/build/reports/lint-results-debug.txt`。
 
 ## 6. Android 安装/运行实测阻塞
 
@@ -118,7 +118,7 @@ JUnit 汇总：**29 项，28 项通过、0 项失败、1 项跳过**。
 
 - 本报告：`artifacts/apk-test-report-2026-12-29.md`
 - 完整 Gradle 输出：`artifacts/apk-test-run-2026-12-29.log`
-- 最终 APK：`artifacts/app-files-trans-debug.apk`
-- Lint HTML：`artifacts/lint-results-debug.txt`
+- 最终 APK：`app/build/outputs/apk/debug/app-debug.apk`
+- Lint HTML：`app/build/reports/lint-results-debug.html`
 
 **最终判定：** APK 文件本身构建完成、包元数据可读且签名校验通过；共享核心 HTTP/JVM 自动化测试通过。由于没有 Android 设备运行证据，**“APK 安装后可用”仍不能判定为通过**。

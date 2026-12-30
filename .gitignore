@@ -4,3 +4,10 @@
 /artifacts/runtime/
 *.hprof
 /.idea/
+
+# Large, reproducible local diagnostics and copied checkout are not release sources
+/artifacts/browser-reliability/
+/artifacts/app-files-trans/
+/artifacts/app-files-trans.zip
+/artifacts/*.log
+/artifacts/core-classes/

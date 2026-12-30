@@ -14,11 +14,30 @@ public final class AppState implements TransferServer.Access {
     private static AppState instance;
     private final Context context;
     private final SharedRepository repository;
+    private final TransferManager transfers;
+    private final AccessControl authorization=new AccessControl();
+    private final Map<String,CachedAvailability> availabilityCache=new HashMap<>();
+    private static final class CachedAvailability {final long time=System.currentTimeMillis();final boolean available;CachedAvailability(boolean value){available=value;}}
+    @Override public void activityChanged(){TransferService.activityChanged();}
+    @Override public TransferManager transfers(){return transfers;}
+    @Override public AccessControl authorization(){return authorization;}
+    public void configureAuthorization(String token){authorization.configure(token);}
+
     private AppState(Context context) throws IOException {
         this.context=context.getApplicationContext();
         File external=this.context.getExternalFilesDir(null);
         if(external==null)external=this.context.getFilesDir();
         repository=new SharedRepository(new File(external,"Received"),new File(this.context.getFilesDir(),"metadata"));
+        transfers=new TransferManager(repository,new File(this.context.getFilesDir(),"transfers"));
+        android.content.SharedPreferences settings = TransferService.settings(this.context);
+        String pairingCode = settings.getString("pairing_token", "");
+        if (!pairingCode.isEmpty() && !AccessControl.isPairingCode(pairingCode)) {
+            pairingCode = AccessControl.newPairingCode();
+            if (!settings.edit().putString("pairing_token", pairingCode).commit()) {
+                throw new IOException("旧版授权码迁移失败，请重新打开应用");
+            }
+        }
+        authorization.configure(pairingCode);
     }
     public static synchronized AppState get(Context context)throws IOException {
         if(instance==null)instance=new AppState(context);return instance;
@@ -33,27 +52,39 @@ public final class AppState implements TransferServer.Access {
             InputStream in=context.getContentResolver().openInputStream(safUri(f));if(in==null)throw new FileNotFoundException("文件不可用");return in;
         }catch(SecurityException e){throw new FileNotFoundException("SAF读取授权已撤销，请重新导入");}
     }
+    @Override public InputStream openAt(SharedFile file,long offset)throws IOException {
+        if(file.canModify())return TransferServer.Access.super.openAt(file,offset);
+        // Providers backed by real files can seek. Pipe-only providers are reopened and skipped safely.
+        try {
+            ParcelFileDescriptor descriptor=context.getContentResolver().openFileDescriptor(safUri(file),"r");
+            if(descriptor!=null){ParcelFileDescriptor.AutoCloseInputStream stream=new ParcelFileDescriptor.AutoCloseInputStream(descriptor);try{stream.getChannel().position(offset);return stream;}catch(IOException|UnsupportedOperationException e){stream.close();}}
+        }catch(SecurityException e){throw new FileNotFoundException("SAF读取授权已撤销，请重新导入");}catch(IOException|UnsupportedOperationException ignored){/* Stream-only providers use the bounded fallback below. */}
+        return TransferServer.Access.super.openAt(file,offset);
+    }
     @Override public long length(SharedFile f)throws IOException {
         if(f.source==SharedFile.Source.RECEIVED)return repository.receivedFile(f).length();
-        try(ParcelFileDescriptor fd=context.getContentResolver().openFileDescriptor(safUri(f),"r")) {
-            if(fd==null)throw new FileNotFoundException("文档不可用");long size=fd.getStatSize();
-            if(size>=0)return size;
-            try(Cursor cursor=context.getContentResolver().query(safUri(f),new String[]{OpenableColumns.SIZE},null,null,null)){
-                if(cursor!=null&&cursor.moveToFirst()&&!cursor.isNull(0))return cursor.getLong(0);
-            }
+        try {
+            try(ParcelFileDescriptor fd=context.getContentResolver().openFileDescriptor(safUri(f),"r")){if(fd!=null&&fd.getStatSize()>=0)return fd.getStatSize();}catch(IOException ignored){/* Some providers expose streams but not seekable descriptors. */}
+            try(Cursor cursor=context.getContentResolver().query(safUri(f),new String[]{OpenableColumns.SIZE},null,null,null)){if(cursor!=null&&cursor.moveToFirst()&&!cursor.isNull(0))return cursor.getLong(0);}
             return -1;
         }catch(SecurityException|IllegalArgumentException e){throw new IOException("SAF读取授权已失效",e);}
     }
+
     @Override public boolean available(SharedFile f) {
+        if(f.source==SharedFile.Source.RECEIVED)return probe(f);
+        synchronized(availabilityCache){CachedAvailability c=availabilityCache.get(f.id);if(c!=null&&System.currentTimeMillis()-c.time<30000)return c.available;}
+        boolean result=probe(f);synchronized(availabilityCache){if(availabilityCache.size()>10000)availabilityCache.clear();availabilityCache.put(f.id,new CachedAvailability(result));}return result;
+    }
+    private boolean probe(SharedFile f) {
         try {
             if(f.source==SharedFile.Source.RECEIVED){File file=repository.receivedFile(f);return file.isFile()&&file.canRead();}
-            try(ParcelFileDescriptor fd=context.getContentResolver().openFileDescriptor(safUri(f),"r")){return fd!=null;}
+            try(InputStream stream=context.getContentResolver().openInputStream(safUri(f))){return stream!=null;}
         }catch(IOException|RuntimeException e){return false;}
     }
     @Override public InputStream asset(String name)throws IOException{return context.getAssets().open(name);}
     @Override public Map<String,Object> status(){
-        List<String> addresses=new ArrayList<>();for(NetworkAddresses.Address a:NetworkAddresses.find(context))addresses.add(a.url());
-        return TransferServer.map("running",TransferService.running,"addresses",addresses,"freeBytes",repository.root().getUsableSpace(),"sharedCount",repository.list().size());
+        List<String> addresses=new ArrayList<>();for(NetworkAddresses.Address a:TransferService.snapshot.addresses)addresses.add(a.url());
+        return TransferServer.map("running",TransferService.running,"addresses",addresses,"freeBytes",repository.root().getUsableSpace(),"sharedCount",repository.list().size(),"serviceState",TransferService.snapshot.state.name(),"message",TransferService.snapshot.message,"activeTasks",transfers.active(),"taskWarning",transfers.warning(),"mode",TransferService.continuous(context)?"continuous":"smart","deviceName",android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL);
     }
     public SharedFile importDocument(Uri uri,int flags)throws IOException {
         if(!"content".equals(uri.getScheme()))throw new IOException("只能导入系统文档选择器返回的content URI");

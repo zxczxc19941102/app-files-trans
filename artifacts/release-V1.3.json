@@ -1,0 +1,38 @@
+{
+  "version": "V1.3",
+  "versionName": "1.3",
+  "versionCode": 13,
+  "artifact": "artifacts/app-debug-V1.3.apk",
+  "sizeBytes": 2916904,
+  "sha256": "621afccbcfb1e3176180f12333197f3997a27bf0f6f61e54ed954f2c728abe21",
+  "builtAt": "2026-12-30T10:43:47.2033634+08:00",
+  "result": "package_successful_device_acceptance_pending",
+  "published": false,
+  "checks": {
+    "coreTests": {
+      "failed": 0,
+      "skipped": 1,
+      "total": 47,
+      "passed": 46
+    },
+    "build": "passed",
+    "lint": "0 errors, 35 warnings",
+    "javascript": "passed",
+    "headlessBrowser": "passed; actual Java core, not Android runtime",
+    "signature": "APK signature verified",
+    "deviceInstall": "not tested; no connected Android device",
+    "sameDebugCertificateAsV1_1": true
+  },
+  "commands": [
+    "gradle core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --rerun-tasks --console=plain --max-workers=2",
+    "node --check app/src/main/assets/app.js",
+    "python tools/test_browser_reliability.py",
+    "apksigner verify --verbose",
+    "aapt dump badging"
+  ],
+  "report": "artifacts/reliability-test-report-2026-12-30.md",
+  "sourceInventory": "artifacts/source-V1.3.sha256",
+  "deviceEvidence": "artifacts/android-environment-2026-12-30.json",
+  "emulatorProbe": "artifacts/emulator-headless-probe.json",
+  "headlessEvidence": "artifacts/browser-reliability/results.json"
+}

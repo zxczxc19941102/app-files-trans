@@ -1,0 +1,34 @@
+{
+    "version":  "V1.5",
+    "versionName":  "1.5",
+    "versionCode":  15,
+    "artifact":  "artifacts/app-debug-V1.5.apk",
+    "sizeBytes":  2960565,
+    "sha256":  "dd5c7348deb3d45f14204ebd2c6df9e682aa5f98b17edb81f039917cfbf95a48",
+    "builtAt":  "2026-12-30T15:24:41.1676900+08:00",
+    "result":  "package_successful_device_share_entry_smoke_transfer_pending",
+    "published":  false,
+    "checks":  {
+                   "coreTests":  {
+                                     "failed":  0,
+                                     "skipped":  1,
+                                     "total":  75,
+                                     "passed":  74
+                                 },
+                   "build":  "passed",
+                   "lint":  "0 errors, 48 warnings",
+                   "javascript":  "passed",
+                   "headlessBrowser":  "passed; actual Java core, not Android runtime",
+                   "signature":  "APK signature verified",
+                   "deviceInstall":  "passed; V1.5 installed on RMX8899 Android 17 and MainActivity started",
+                   "realmeOshare":  "partial; OShare ShareActivity launched by ACTION_SEND on device; peer-to-peer file transfer not tested"
+               },
+    "commands":  [
+                     "gradle core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --rerun-tasks --console=plain --max-workers=2",
+                     "node --check app/src/main/assets/app.js",
+                     "python tools/test_browser_reliability.py",
+                     "apksigner verify --verbose",
+                     "aapt dump badging"
+                 ],
+    "deviceReport":  "artifacts/realme-oshare-test-2026-12-30.md"
+}

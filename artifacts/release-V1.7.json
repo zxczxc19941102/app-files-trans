@@ -1,0 +1,32 @@
+{
+    "version":  "V1.7",
+    "versionName":  "1.7",
+    "versionCode":  17,
+    "artifact":  "artifacts/app-debug-V1.7.apk",
+    "sizeBytes":  2962665,
+    "sha256":  "767934bc0e9eba6b1494b88487f053454cd11be6d024f92caf295ea0591a0dbe",
+    "builtAt":  "2026-12-30T16:11:21.4839420+08:00",
+    "result":  "package_successful_device_acceptance_pending",
+    "published":  false,
+    "checks":  {
+                   "coreTests":  {
+                                     "failed":  0,
+                                     "skipped":  1,
+                                     "total":  77,
+                                     "passed":  76
+                                 },
+                   "build":  "passed",
+                   "lint":  "0 errors, 49 warnings",
+                   "javascript":  "passed",
+                   "headlessBrowser":  "passed; actual Java core, not Android runtime",
+                   "signature":  "APK signature verified",
+                   "deviceInstall":  "not tested; no connected Android device"
+               },
+    "commands":  [
+                     "gradle core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --rerun-tasks --console=plain --max-workers=2",
+                     "node --check app/src/main/assets/app.js",
+                     "python tools/test_browser_reliability.py",
+                     "apksigner verify --verbose",
+                     "aapt dump badging"
+                 ]
+}

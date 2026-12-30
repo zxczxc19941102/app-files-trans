@@ -1,0 +1,17 @@
+{
+  "adb": {
+    "exit": 0,
+    "stdout": "List of devices attached\n\n",
+    "stderr": ""
+  },
+  "avds": {
+    "exit": 0,
+    "stdout": "LanTransferApi35\n",
+    "stderr": ""
+  },
+  "acceleration": {
+    "exit": 6,
+    "stdout": "accel:\n6\nAndroid Emulator hypervisor driver is not installed on this machine\naccel\n",
+    "stderr": ""
+  }
+}

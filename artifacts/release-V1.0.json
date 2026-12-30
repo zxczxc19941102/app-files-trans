@@ -1,0 +1,8 @@
+{
+  "version": "V1.0",
+  "artifact": "E:\\ChatGPTCODE\\电脑手机文件传输助手apk\\artifacts\\app-debug-V1.0.apk",
+  "sha256": "a242db0749d5c101095dacb4ad176ab35b32fd00e58a46010ff5a153f81c89b0",
+  "builtAt": "2026-12-29T13:22:18.959093+08:00",
+  "command": ":app:assembleDebug :app:lintDebug",
+  "result": "passed"
+}

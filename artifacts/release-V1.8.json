@@ -1,0 +1,32 @@
+{
+    "version":  "V1.8",
+    "versionName":  "1.8",
+    "versionCode":  18,
+    "artifact":  "artifacts/app-debug-V1.8.apk",
+    "sizeBytes":  2962661,
+    "sha256":  "397561c3760585861c394d992900e386f43224969c0e7be334d517ccd235ea8f",
+    "builtAt":  "2026-12-30T16:28:22.8536876+08:00",
+    "result":  "package_successful_device_acceptance_pending",
+    "published":  false,
+    "checks":  {
+                   "coreTests":  {
+                                     "failed":  0,
+                                     "skipped":  1,
+                                     "total":  77,
+                                     "passed":  76
+                                 },
+                   "build":  "passed",
+                   "lint":  "0 errors, 49 warnings",
+                   "javascript":  "passed",
+                   "headlessBrowser":  "passed; actual Java core, not Android runtime",
+                   "signature":  "APK signature verified",
+                   "deviceInstall":  "not tested; no connected Android device"
+               },
+    "commands":  [
+                     "gradle core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --rerun-tasks --console=plain --max-workers=2",
+                     "node --check app/src/main/assets/app.js",
+                     "python tools/test_browser_reliability.py",
+                     "apksigner verify --verbose",
+                     "aapt dump badging"
+                 ]
+}

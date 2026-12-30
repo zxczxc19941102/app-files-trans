@@ -1,0 +1,50 @@
+[
+  {
+    "host": "127.0.0.1",
+    "http": false,
+    "passed": 0,
+    "error": "ConnectionResetError:[WinError 10054] 远程主机强迫关闭了一个现有的连接。"
+  },
+  {
+    "host": "127.0.0.1",
+    "http": true,
+    "passed": 0,
+    "error": "ConnectionResetError:[WinError 10054] 远程主机强迫关闭了一个现有的连接。"
+  },
+  {
+    "host": "127.0.0.2",
+    "http": false,
+    "passed": 20,
+    "error": ""
+  },
+  {
+    "host": "127.0.0.2",
+    "http": true,
+    "passed": 20,
+    "error": ""
+  },
+  {
+    "host": "192.168.10.127",
+    "http": false,
+    "passed": 20,
+    "error": ""
+  },
+  {
+    "host": "192.168.10.127",
+    "http": true,
+    "passed": 20,
+    "error": ""
+  },
+  {
+    "host": "::1",
+    "http": false,
+    "passed": 20,
+    "error": ""
+  },
+  {
+    "host": "::1",
+    "http": true,
+    "passed": 20,
+    "error": ""
+  }
+]

@@ -18,8 +18,16 @@ public final class TransferServer implements AutoCloseable {
         boolean available(SharedFile file);
         InputStream asset(String name) throws IOException;
         Map<String,Object> status();
+        default void activityChanged(){}
+        default TransferManager transfers(){return null;}
+        default AccessControl authorization(){return null;}
+        default InputStream openAt(SharedFile file,long offset)throws IOException {
+            if(file.canModify()){FileInputStream in=new FileInputStream(repository().receivedFile(file));try{in.getChannel().position(offset);return in;}catch(IOException e){in.close();throw e;}}
+            InputStream in=open(file);try{skipFully(in,offset);return in;}catch(IOException e){in.close();throw e;}
+        }
     }
     private final Access access;
+    public int activeConnections(){return clients.size();}
     private final Semaphore uploads=new Semaphore(2), zips=new Semaphore(1);
     private final Set<Client> clients=ConcurrentHashMap.newKeySet();
     private final Map<String,ZipTicket> tickets=new ConcurrentHashMap<>();
@@ -51,25 +59,52 @@ public final class TransferServer implements AutoCloseable {
             Request request=parse(client);
             if(request.method.equals("OPTIONS"))throw new ApiException(405,"METHOD_NOT_ALLOWED","不允许跨域请求");
             validateOrigin(request);
-            route(client,request);
+            access.activityChanged();route(client,request);
         } catch(ApiException e) { if(!client.committed)try{error(client,e.status,e.code,e.getMessage());}catch(IOException ignored){/* peer closed */} }
         catch(SocketTimeoutException e) {if(!client.committed)try{error(client,408,"TIMEOUT","请求超时，请重试");}catch(IOException ignored){/* peer closed */}}
         catch(IOException|RuntimeException e) { java.util.logging.Logger.getLogger(TransferServer.class.getName()).log(java.util.logging.Level.WARNING,"HTTP request failed",e); if(!client.committed)try{error(client,500,"IO_ERROR","文件操作失败：请检查文件授权、存储空间和连接");}catch(IOException ignored){/* peer closed */}}
-        finally{client.close();clients.remove(client);}
+        finally{client.close();clients.remove(client);access.activityChanged();}
     }
     private void route(Client c,Request r) throws IOException {
         SharedRepository repo=access.repository();
+        AccessControl auth=access.authorization();
+        if(r.path.equals("/api/auth")&&r.method.equals("POST")){
+            if(auth==null||!auth.enabled())throw new ApiException(409,"AUTH_DISABLED","手机未启用访问授权");
+            Object token=body(c,r).get("token");if(!(token instanceof String))throw new ApiException(400,"TOKEN_REQUIRED","请输入配对码");
+            c.extra.put("Set-Cookie",auth.pair((String)token,c.socket.getInetAddress().getHostAddress()));json(c,200,map("success",true));return;
+        }
+        if(r.path.equals("/api/health")){json(c,200,map("success",true,"port",PORT,"authRequired",auth!=null&&auth.enabled()));return;}
+        if(r.path.startsWith("/api/")&&auth!=null&&!auth.allowed(r.headers.get("authorization"),r.headers.get("cookie")))throw new ApiException(401,"AUTH_REQUIRED","请使用手机上的配对码授权");
+        TransferManager tm=access.transfers();
+        if(r.path.equals("/api/transfers")&&tm!=null){
+            if(r.method.equals("GET")){json(c,200,map("success",true,"tasks",tm.list(),"active",tm.active()));return;}
+            if(r.method.equals("POST")){json(c,201,map("success",true,"task",tm.create(body(c,r))));return;}
+        }
+        if(r.path.matches("/api/transfers/[^/]+(/(chunk|pause|cancel|complete))?")&&tm!=null){
+            String[] p=r.path.split("/");String id=p[3];
+            if(r.method.equals("GET")&&p.length==4){json(c,200,map("success",true,"task",tm.get(id)));return;}
+            if(r.method.equals("POST")&&p.length==5){
+                Map<String,Object> task;
+                if(p[4].equals("chunk")){
+                    long offset;try{String value=r.query.get("offset");if(value==null||!value.matches("[0-9]+"))throw new NumberFormatException();offset=Long.parseLong(value);}catch(NumberFormatException e){throw new ApiException(400,"INVALID_OFFSET","缺少有效偏移量");}
+                    continueRequest(c,r);task=tm.append(id,offset,r.length,c.in);
+                }else task=tm.action(id,p[4],body(c,r));
+                json(c,200,map("success",true,"task",task));return;
+            }
+            throw new ApiException(405,"METHOD_NOT_ALLOWED","接口方法不允许");
+        }
         if(r.method.equals("GET")||r.method.equals("HEAD")) {
             if(r.path.equals("/api/health")){json(c,200,map("success",true,"port",PORT));return;}
             if(r.path.equals("/api/status")) {Map<String,Object> status=new LinkedHashMap<>(access.status());status.put("success",true);status.put("port",PORT);status.put("revision",repo.revision());status.put("warning",repo.warning());json(c,200,status);return;}
             if(r.path.equals("/api/files")) {
+                if(String.valueOf(repo.revision()).equals(r.query.get("revision"))){json(c,200,map("success",true,"unchanged",true,"revision",repo.revision()));return;}
                 List<Map<String,Object>> list=new ArrayList<>();for(SharedFile f:repo.list())list.add(f.json(access.available(f)));
                 json(c,200,map("success",true,"files",list,"revision",repo.revision(),"warning",repo.warning()));return;
             }
             if(r.path.matches("/api/files/[^/]+/download")){String id=r.path.split("/")[3];download(c,r,id);return;}
             if(r.path.matches("/api/zip/[0-9a-f-]{36}/download")) {
                 ZipTicket ticket=tickets.remove(r.path.split("/")[3]);
-                if(ticket==null||System.currentTimeMillis()-ticket.created>60000)throw new ApiException(410,"TICKET_EXPIRED","ZIP???????????????");
+                if(ticket==null||System.currentTimeMillis()-ticket.created>60000)throw new ApiException(410,"TICKET_EXPIRED","ZIP下载链接已失效，请重新选择");
                 zip(c,ticket.body);return;
             }
             if(r.path.matches("/api/files/[^/]+/(rename|delete|unshare)"))throw new ApiException(405,"METHOD_NOT_ALLOWED","修改操作必须使用POST");
@@ -85,12 +120,13 @@ public final class TransferServer implements AutoCloseable {
         if(!r.method.equals("POST"))throw new ApiException(405,"METHOD_NOT_ALLOWED","请使用正确的HTTP方法");
         if(r.path.equals("/api/upload")) {
             if(!uploads.tryAcquire())throw new ApiException(429,"UPLOAD_BUSY","最多同时上传2个文件，请稍后重试");
+            if(tm!=null&&!tm.reserveLegacyUpload()){uploads.release();throw new ApiException(429,"UPLOAD_BUSY","最多同时上传两个文件");}
             try {
                 String name=r.query.get("name");if(name==null||name.isBlank())throw new ApiException(400,"NAME_REQUIRED","缺少上传文件名");
                 try(SharedRepository.Upload upload=repo.beginUpload(name,r.length)) {
                     continueRequest(c,r);SharedFile file=upload.receive(c.in);json(c,201,map("success",true,"file",file.json(true)));
                 }
-            } finally{uploads.release();}return;
+            } finally{uploads.release();if(tm!=null)tm.releaseLegacyUpload();}return;
         }
         if(r.path.equals("/api/files/zip")){
             Map<String,Object> body=body(c,r);
@@ -118,14 +154,18 @@ public final class TransferServer implements AutoCloseable {
         try(SharedRepository.Lease lease=access.repository().lease(id)) {
             SharedFile f=lease.file;
             if(!access.available(f))throw new ApiException(410,"UNAVAILABLE","文件不可用，请在手机上重新导入或检查授权");
-            long size=access.length(f);if(size<0)throw new ApiException(409,"UNKNOWN_SIZE","该文档提供方未提供文件长度，请先保存到本机后导入");
+            long size;try{size=access.length(f);}catch(IOException|SecurityException e){throw new ApiException(410,"UNAVAILABLE","文件已失效或读取授权已撤销，请在手机重新导入");}if(size<0)throw new ApiException(409,"UNKNOWN_SIZE","该文档提供方未提供文件长度，请先保存到本机后导入");
             ByteRange range;
             try{range=ByteRange.parse(r.headers.get("range"),size);}catch(ApiException e){c.extra.put("Content-Range","bytes */"+size);throw e;}
             Map<String,String> h=new LinkedHashMap<>();h.put("Accept-Ranges","bytes");h.put("Content-Disposition",disposition(f.displayName));
             boolean partial=r.headers.containsKey("range");if(partial)h.put("Content-Range","bytes "+range.start+"-"+range.end+"/"+size);
-            try(InputStream in=access.open(f)) {
-                skipFully(in,range.start);headers(c,partial?206:200,SharedRepository.safeMime(f.mimeType),range.length,h);
-                if(!r.method.equals("HEAD"))copyExactly(in,c.out,range.length);c.out.flush();
+            try(InputStream in=access.openAt(f,range.start)) {
+                headers(c,partial?206:200,SharedRepository.safeMime(f.mimeType),range.length,h);
+                if(!r.method.equals("HEAD")){
+                    TransferManager tm=access.transfers();String task=tm==null?null:tm.beginDownload(f,range.start,range.length,r.headers.get("x-lan-device"));long count=0,start=System.nanoTime();boolean complete=false;
+                    try{byte[] buffer=new byte[65536];while(count<range.length){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("服务停止");int n=in.read(buffer,0,(int)Math.min(buffer.length,range.length-count));if(n<0)throw new EOFException("文件长度变化");if(n>0){c.out.write(buffer,0,n);count+=n;if(tm!=null)tm.downloadProgress(task,count,(long)(count/Math.max(.001,(System.nanoTime()-start)/1e9)));}}c.out.flush();complete=true;}
+                    finally{if(tm!=null)tm.endDownload(task,count,complete);}
+                }c.out.flush();
             }
         }
     }
@@ -133,30 +173,29 @@ public final class TransferServer implements AutoCloseable {
         Object ids=body.get("ids");if(!(ids instanceof List)||((List<?>)ids).isEmpty()||((List<?>)ids).size()>100)
             throw new ApiException(400,"INVALID_SELECTION","请选择1至100个共享文件");
         if(!zips.tryAcquire())throw new ApiException(429,"ZIP_BUSY","已有ZIP任务正在传输，请稍后重试");
-        List<SharedRepository.Lease> leases=new ArrayList<>();List<InputStream> streams=new ArrayList<>();List<Long> lengths=new ArrayList<>();
+        List<SharedRepository.Lease> leases=new ArrayList<>();List<Long> lengths=new ArrayList<>();
         try {
             Set<String> uniqueIds=new HashSet<>();
-            // Acquire every lease and stream before sending HTTP 200. Unavailable items fail the whole selection.
+            // Validate selection first; open only one entry stream at a time.
             for(Object id:(List<?>)ids) {
                 if(!(id instanceof String)||!uniqueIds.add((String)id))throw new ApiException(400,"INVALID_SELECTION","共享ID无效或重复");
                 SharedRepository.Lease lease=access.repository().lease((String)id);leases.add(lease);
                 if(!access.available(lease.file))throw new ApiException(410,"UNAVAILABLE","选中的文件不可用："+lease.file.displayName);
                 long size=access.length(lease.file);if(size<0)throw new ApiException(409,"UNKNOWN_SIZE","文件大小未知，无法校验ZIP完整性");
-                lengths.add(size);streams.add(access.open(lease.file));
+                lengths.add(size);
             }
             headers(c,200,"application/zip",-1,mapStrings("Content-Disposition",disposition("共享文件.zip")));
             ChunkedOutput chunked=new ChunkedOutput(c.out);
             // STORED cannot stream without a precomputed CRC; DEFLATED level 0 avoids expensive CPU compression.
-            ZipOutputStream out=new ZipOutputStream(chunked,StandardCharsets.UTF_8);out.setLevel(0);
+            try(ZipOutputStream out=new ZipOutputStream(chunked,StandardCharsets.UTF_8)){out.setLevel(0);
             Set<String> names=new HashSet<>();
             for(int i=0;i<leases.size();i++) {
                 String name=FileNames.unique(leases.get(i).file.displayName,names);names.add(name);
                 ZipEntry entry=new ZipEntry(name);entry.setTime(leases.get(i).file.lastModified);out.putNextEntry(entry);
-                copyExactly(streams.get(i),out,lengths.get(i));out.closeEntry();
+                try(InputStream in=access.open(leases.get(i).file)){copyExactly(in,out,lengths.get(i));}out.closeEntry();
             }
-            out.finish();out.flush();chunked.finish();
+            out.finish();out.flush();chunked.finish();}
         } finally {
-            for(InputStream in:streams)try{in.close();}catch(IOException ignored){/* all other streams still need closing */}
             for(SharedRepository.Lease lease:leases)lease.close();zips.release();
         }
     }

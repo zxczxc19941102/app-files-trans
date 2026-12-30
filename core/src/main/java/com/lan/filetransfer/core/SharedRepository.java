@@ -107,6 +107,24 @@ public final class SharedRepository {
         }
         @Override public void close() throws IOException { if (!finished) Files.deleteIfExists(temporary.toPath()); }
     }
+    /** Called under the repository monitor; journal the returned name before publishing. */
+    public synchronized String reserveName(String name) throws IOException { return uniqueDestination(FileNames.clean(name)).getName(); }
+    /** Idempotent publication: task journal survives a crash between rename and metadata commit. */
+    public synchronized SharedFile publish(String id, File part, String name, long size) throws IOException {
+        if(files.containsKey(id))return files.get(id);
+        checkCapacity(); File dest=FileNames.confined(root,name);
+        if(part.exists()) {
+            if(dest.exists())throw new ApiException(409,"DESTINATION_EXISTS","临时文件长度不完整");
+            if(part.length()!=size)throw new ApiException(409,"SIZE_MISMATCH","待恢复文件不可用");
+            atomicMove(part,dest);
+        }
+        if(!dest.isFile()||dest.length()!=size)throw new IOException("待恢复文件不可用");
+        long now=System.currentTimeMillis();
+        SharedFile file=new SharedFile(id,name,size,"application/octet-stream",SharedFile.Source.RECEIVED,name,now,dest.lastModified());
+        LinkedHashMap<String,SharedFile> next=new LinkedHashMap<>(files);next.put(id,file);
+        try {commit(next);}catch(IOException e){if(dest.exists()&&!part.exists())atomicMove(dest,part);throw e;}
+        return file;
+    }
     private File uniqueDestination(String name) throws IOException {
         for (int i=0; i<100000; i++) { File f=FileNames.confined(root, FileNames.numbered(name,i)); if (!f.exists()) return f; }
         throw new ApiException(409,"TOO_MANY_DUPLICATES","同名文件过多");
@@ -165,7 +183,7 @@ public final class SharedRepository {
         atomicMove(pending,state);files=next;revision++;
     }
     private static void atomicMove(File a,File b) throws IOException {
-        try { Files.move(a.toPath(),b.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
+        try { AtomicFiles.move(a,b); }
         catch(AtomicMoveNotSupportedException e) { throw new IOException("存储不支持安全原子重命名",e); }
     }
     private static void write(File dest,Map<String,SharedFile> items) throws IOException {

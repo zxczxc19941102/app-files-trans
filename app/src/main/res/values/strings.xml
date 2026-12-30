@@ -1,1 +1,7 @@
-<resources><string name="app_name">文件传输助手</string></resources>
+<resources>
+    <string name="app_name">文件传输助手</string>
+    <string name="pick_files_title">选择手机上的文件</string>
+    <string name="pick_files_explanation">接下来将打开系统文件选择器。若默认显示“最近”，可点顶部下拉箭头或侧栏，切换到手机存储、下载等位置。可勾选多个文件，再点“添加”或“打开”。\n\n应用只读取并共享你选中的文件，不读取未选中的文件。系统限制的目录不会开放。</string>
+    <string name="pick_files_open">打开文件选择器</string>
+    <string name="pick_files_unavailable">系统未提供文档选择器</string>
+</resources>

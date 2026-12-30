@@ -1,0 +1,35 @@
+{
+    "version":  "V1.9",
+    "versionName":  "1.9",
+    "versionCode":  19,
+    "artifact":  "artifacts/app-debug-V1.9.apk",
+    "sizeBytes":  2962729,
+    "sha256":  "8fbc551019f40e00f6711d1cc43d1a9385ec85e1bbc43e3ad44a8b2a8f9410a0",
+    "builtAt":  "2026-12-30T16:44:05.4642482+08:00",
+    "result":  "package_install_and_share_ui_smoke_success_transfer_pending",
+    "published":  false,
+    "checks":  {
+                   "coreTests":  {
+                                     "failed":  0,
+                                     "skipped":  1,
+                                     "total":  77,
+                                     "passed":  76
+                                 },
+                   "build":  "passed",
+                   "lint":  "0 errors, 49 warnings",
+                   "javascript":  "passed",
+                   "headlessBrowser":  "passed; actual Java core, not Android runtime",
+                   "signature":  "APK signature verified",
+                   "deviceInstall":  "passed; Mate 50 Pro DCO-AL00; package manager reports V1.9/code 19",
+                   "deviceHttp":  "passed; health/status/files HTTP 200 on 192.168.10.51:12123; server stopped after test",
+                   "huaweiShareUi":  "passed; Huawei Share chooser rendered APP QR content URI; no peer transfer initiated"
+               },
+    "commands":  [
+                     "gradle core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --rerun-tasks --console=plain --max-workers=2",
+                     "node --check app/src/main/assets/app.js",
+                     "python tools/test_browser_reliability.py",
+                     "apksigner verify --verbose",
+                     "aapt dump badging"
+                 ],
+    "deviceReport":  "artifacts/huawei-mate50-v1.9-test-2026-12-30.md"
+}
