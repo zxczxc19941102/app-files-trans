@@ -1,0 +1,35 @@
+{
+    "version":  "V2.1",
+    "versionName":  "2.1",
+    "versionCode":  21,
+    "artifact":  "artifacts/app-debug-V2.1.apk",
+    "sizeBytes":  2968549,
+    "sha256":  "b6f5c944581bd53eaa45c274cb2897c14ed09123228f82fbec479089a1d6f6b3",
+    "builtAt":  "2026-12-31T10:15:23.6929948+08:00",
+    "result":  "package_successful_device_received_file_export_and_mt_read_passed",
+    "published":  false,
+    "checks":  {
+                   "coreTests":  {
+                                     "failed":  0,
+                                     "skipped":  1,
+                                     "total":  77,
+                                     "passed":  76
+                                 },
+                   "build":  "passed",
+                   "lint":  "0 errors, 49 warnings",
+                   "javascript":  "passed",
+                   "headlessBrowser":  "passed; actual Java core, not Android runtime",
+                   "signature":  "APK signature verified",
+                   "deviceInstall":  "passed; realme RMX8899 API 37; V2.1/code 21",
+                   "receivedFileExport":  "passed; MediaStore public Downloads; streaming copy; SHA-256 verified",
+                   "mtManagerAccess":  "passed; MT Manager 2.26.14 listed and opened synthetic test export"
+               },
+    "commands":  [
+                     "gradle core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --rerun-tasks --console=plain --max-workers=2",
+                     "node --check app/src/main/assets/app.js",
+                     "python tools/test_browser_reliability.py",
+                     "apksigner verify --verbose",
+                     "aapt dump badging"
+                 ],
+    "deviceReport":  "artifacts/mt-manager-export-V2.1-test-2026-12-31.md"
+}

@@ -47,8 +47,13 @@ def wait_js(page,expression,timeout=30000):
 def run():
     layout=ET.parse(ROOT/'app/src/main/res/layout/activity_main.xml');android='{http://schemas.android.com/apk/res/android}'
     state=next(e for e in layout.iter('TextView') if e.get(android+'id')=='@+id/status')
-    parent=next(e for e in layout.iter() if state in list(e))
-    assert state.get(android+'layout_width')=='0dp' and state.get(android+'layout_weight')=='1' and parent.get(android+'layout_height')=='wrap_content','Long service errors must not push start/stop button off screen'
+    controls=next(e for e in layout.iter('LinearLayout') if e.get(android+'id')=='@+id/service_controls')
+    row=next(e for e in layout.iter('LinearLayout') if e.get(android+'id')=='@+id/qr_action_row')
+    button=next(e for e in layout.iter('Button') if e.get(android+'id')=='@+id/start_stop')
+    activity=(ROOT/'app/src/main/java/com/lan/filetransfer/MainActivity.java').read_text(encoding='utf-8')
+    assert state.get(android+'layout_height')=='wrap_content' and int(state.get(android+'maxLines','0'))<=3 and controls.get(android+'layout_height')=='wrap_content','Status text must remain bounded beside the service button'
+    assert row.get(android+'layout_height')=='325dp' and button.get(android+'layout_height')=='38dp','Initial QR/action row must reserve fixed space for the service control'
+    assert 'sp.width=expanded?0:LinearLayout.LayoutParams.WRAP_CONTENT' in activity and 'sp.weight=expanded?1:0' in activity,'Expanded drag layout must keep the service control beside the QR'
 
     env=os.environ.copy();env['LAN_TEST_PAIRING']=f'{secrets.randbelow(10_000):04d}'
     cp=os.pathsep.join(str(ROOT/'core/build/classes/java'/part) for part in ('main','test'))

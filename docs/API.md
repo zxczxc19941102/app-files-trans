@@ -1,4 +1,4 @@
-# API · V1.2
+# API
 
 基址 `http://手机IPv4:12123`。JSON UTF-8；下载和 ZIP 为二进制。所有响应 `Cache-Control: no-store`；通用错误：
 
@@ -10,16 +10,20 @@
 
 - 必须使用有效 Host（本机 IP:12123）；拒绝伪造域名、跨源 Origin、跨站 Fetch Metadata。非 GET/HEAD API 必须 `X-Lan-Request: 1`。
 - 除 `/`、`/app.js`、`/app.css`、`GET /api/health` 和 `POST /api/auth`，所有接口统一验证可选授权，包括 ZIP 一次性票据兑换。
-- 访问授权关闭时维持局域网直接打开流程；开启时请求需有效的 `lan_session` HttpOnly Cookie。手机配对码固定为4位ASCII数字，不能作为 Bearer 凭据或放入 URL；错误尝试按来源 IP 限制，5次失败后冷却60秒。不记访问码、会话令牌日志。
-- POST `/api/auth`：JSON `{"token":"4位数字配对码"}`，返回 `{success:true,expiresIn:43200}` 并设置 HttpOnly/SameSite=Strict/Path=/ Cookie。HTTP 下不能设置 Secure；只适用于可信 LAN。配对失败 401；来源 IP 触发限速返回 429；未开启授权返回 409。配对码轮换后旧 Cookie 失效；已开始的响应不强制中断。
+- 新安装默认不设置配对码，可信局域网内可直接访问；设置非空4位数字后，除健康检查和配对入口外，请求需有效的 `lan_session` HttpOnly Cookie。手机配对码固定为4位ASCII数字，不能作为 Bearer 凭据或放入 URL；错误尝试按来源 IP 限制，5次失败后冷却60秒。不记访问码、会话令牌日志。
+- POST `/api/auth`：JSON `{"token":"4位数字配对码"}`，返回 `{success:true,expiresIn:43200}` 并设置 HttpOnly/SameSite=Strict/Path=/ Cookie。HTTP 下不能设置 Secure；只适用于可信 LAN。配对失败 401；来源 IP 触发限速返回 429；未设置配对码时该端点返回 409（AUTH_DISABLED）。配对码轮换后旧 Cookie 失效；已开始的响应不强制中断。
 - 不接受任意系统路径；下载和管理均使用共享项 UUID。文件名仅是单个名称，经过规范化、安全清理和同名自动编号。SAF 原文件禁止重命名/删除，只能取消共享。
+
+## 手机接收文件导出
+
+网页上传或分块任务完成时，手机 APP 在后台将新接收文件通过 MediaStore 流式复制至 `Download/文件传输助手`，保留原接收文件；复制结果显示于手机共享列表上方，不阻塞 HTTP 完成响应、不弹窗。单文件失败时，文件操作菜单提供再次导出。Android 10 以下无法静默写入公共 Downloads，需通过系统分享。
 
 ## 查询
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | `{success,port:12123}`，不返回文件名/地址等私有信息 |
-| GET | `/api/status` | 运行快照、state、mode、地址、空间、设备型号、activeTasks、revision、任务恢复警告；需授权 |
+| GET | `/api/status` | 运行快照、state、mode、地址、空间、activeTasks、revision、任务恢复警告；启用配对时需授权 |
 | GET | `/api/files` | `{success,files:[...],revision,warning}` |
 | GET | `/api/files?revision=<上次revision>` | 未改变时 `{success:true,unchanged:true,revision}`，不重复探测全部 SAF |
 | GET | `/api/transfers` | `{success,tasks:[...],active}`；所有有访问授权的 LAN 客户端共享任务列表 |

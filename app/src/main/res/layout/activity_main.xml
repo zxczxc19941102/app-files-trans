@@ -1,67 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#FFFFFF">
-<LinearLayout android:id="@+id/transfer_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical">
-<ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1.48" android:fillViewport="true" android:background="#169778">
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal" android:paddingBottom="12dp">
-<RelativeLayout android:layout_width="match_parent" android:layout_height="50dp">
-<TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_centerHorizontal="true" android:text="传文件到电脑" android:textSize="20sp" android:textColor="#FFFFFF" android:gravity="center" />
-<Button android:id="@+id/menu" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentEnd="true" android:text="⋮" android:textSize="30sp" android:textColor="#FFFFFF" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="更多菜单" />
-</RelativeLayout>
-<LinearLayout android:layout_width="232dp" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:background="@drawable/qr_card" android:layout_marginTop="4dp">
-<ImageView android:id="@+id/qr" android:layout_width="174dp" android:layout_height="174dp" android:contentDescription="当前局域网访问地址二维码" android:scaleType="fitCenter" />
-<TextView android:id="@+id/address" android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center" android:singleLine="true" android:ellipsize="middle" android:text="启动后显示访问地址  ▣" android:textSize="12sp" android:textColor="#253E37" android:background="?android:attr/selectableItemBackground" android:contentDescription="点击复制完整访问地址" />
-</LinearLayout>
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="38dp" android:paddingHorizontal="16dp" android:gravity="center_vertical" android:orientation="horizontal">
-<TextView android:id="@+id/status" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="服务已停止" android:textColor="#FFFFFF" android:textSize="12sp" android:layout_marginEnd="8dp" />
-<Button android:id="@+id/start_stop" android:layout_width="wrap_content" android:layout_height="36dp" android:minHeight="0dp" android:minWidth="80dp" android:text="启动服务" android:textSize="12sp" android:textColor="#FFFFFF" android:backgroundTint="#137B64" />
-</LinearLayout>
-<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:text="方式1：打开电脑浏览器，输入以上的地址即可互传" android:textSize="12sp" android:textColor="#E2F5EF" android:lineSpacingExtra="3dp" />
-<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:layout_marginTop="5dp" android:text="方式2：打开手机浏览器，扫描以上二维码即可互传" android:textSize="12sp" android:textColor="#E2F5EF" />
-</LinearLayout></ScrollView>
-<LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="0.88" android:orientation="vertical" android:background="#FAFCFB">
-<LinearLayout android:layout_width="match_parent" android:layout_height="50dp" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="#FFFFFF">
-<View android:layout_width="3dp" android:layout_height="19dp" android:background="#27AD87" />
-<TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="7dp" android:text="选择要共享的文件列表" android:textSize="15sp" android:textColor="#263A34" android:textStyle="bold" />
-<Button android:id="@+id/search_toggle" android:layout_width="36dp" android:layout_height="44dp" android:minWidth="0dp" android:padding="0dp" android:text="⌕" android:textSize="25sp" android:contentDescription="搜索与排序" android:background="?android:attr/selectableItemBackgroundBorderless" />
-<Button android:id="@+id/add" android:layout_width="40dp" android:layout_height="44dp" android:padding="0dp" android:minWidth="0dp" android:text="⊕" android:textSize="30sp" android:textColor="#27AD87" android:contentDescription="添加共享文件" android:background="?android:attr/selectableItemBackgroundBorderless" />
-</LinearLayout>
-<LinearLayout android:id="@+id/search_bar" android:layout_width="match_parent" android:layout_height="44dp" android:orientation="horizontal" android:visibility="gone" android:gravity="center_vertical" android:paddingHorizontal="10dp">
-<EditText android:id="@+id/search" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:singleLine="true" android:inputType="text" android:hint="搜索当前共享列表" android:textSize="14sp" android:importantForAutofill="no" />
-<Button android:id="@+id/sort" android:layout_width="80dp" android:layout_height="match_parent" android:text="排序 ↓" android:textSize="12sp" android:background="?android:attr/selectableItemBackgroundBorderless" />
-</LinearLayout>
-<FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-<androidx.recyclerview.widget.RecyclerView android:id="@+id/files" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingBottom="8dp" />
-<LinearLayout android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
-<ImageView android:layout_width="150dp" android:layout_height="110dp" android:src="@drawable/empty_files" android:importantForAccessibility="no" />
-<TextView android:id="@+id/empty_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="共享文件为空，请先导入" android:textColor="#8C9C96" android:textSize="15sp" />
-</LinearLayout>
-</FrameLayout>
-<TextView android:id="@+id/storage" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="12dp" android:paddingVertical="5dp" android:textColor="#7D8D86" android:textSize="10sp" android:maxLines="2" android:ellipsize="middle" />
-</LinearLayout></LinearLayout>
-<LinearLayout android:id="@+id/devices_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:visibility="gone" android:background="#FAFCFB">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="50dp" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="#FFFFFF">
-        <View android:layout_width="3dp" android:layout_height="19dp" android:background="#27AD87" />
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="7dp" android:text="附近华为设备" android:textSize="15sp" android:textColor="#263A34" android:textStyle="bold" />
-        <Button android:id="@+id/nearby_filter" android:layout_width="62dp" android:layout_height="40dp" android:minWidth="0dp" android:text="仅华为" android:textSize="12sp" android:background="?android:attr/selectableItemBackgroundBorderless" />
-        <Button android:id="@+id/nearby_refresh" android:layout_width="58dp" android:layout_height="40dp" android:minWidth="0dp" android:text="刷新" android:textSize="12sp" android:textColor="#169778" android:background="?android:attr/selectableItemBackgroundBorderless" />
+    <LinearLayout android:id="@+id/transfer_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical">
+        <LinearLayout android:id="@+id/header_panel" android:layout_width="match_parent" android:layout_height="470dp" android:orientation="vertical" android:gravity="center_horizontal" android:background="#169778" android:paddingBottom="4dp">
+            <RelativeLayout android:layout_width="match_parent" android:layout_height="50dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_centerHorizontal="true" android:text="传文件到电脑" android:textSize="20sp" android:textColor="#FFFFFF" android:gravity="center" />
+                <Button android:id="@+id/menu" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentEnd="true" android:text="⋮" android:textSize="30sp" android:textColor="#FFFFFF" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="更多菜单" />
+            </RelativeLayout>
+            <LinearLayout android:id="@+id/qr_action_row" android:layout_width="match_parent" android:layout_height="325dp" android:gravity="center" android:orientation="vertical">
+                <LinearLayout android:id="@+id/qr_card" android:layout_width="232dp" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:background="@drawable/qr_card" android:layout_marginTop="2dp">
+                    <ImageView android:id="@+id/qr" android:layout_width="174dp" android:layout_height="174dp" android:contentDescription="当前局域网访问地址二维码" android:scaleType="fitCenter" />
+                    <TextView android:id="@+id/address" android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center" android:singleLine="true" android:ellipsize="middle" android:text="启动后显示访问地址  ▣" android:textSize="12sp" android:textColor="#253E37" android:background="?android:attr/selectableItemBackground" android:contentDescription="点击复制完整访问地址" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/service_controls" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:padding="8dp">
+                    <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:text="服务已停止" android:textColor="#FFFFFF" android:textSize="12sp" android:maxLines="3" />
+                    <Button android:id="@+id/start_stop" android:layout_width="wrap_content" android:layout_height="38dp" android:minHeight="0dp" android:minWidth="96dp" android:text="启动服务" android:textSize="12sp" android:textColor="#FFFFFF" android:backgroundTint="#137B64" />
+                </LinearLayout>
+            </LinearLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:text="方式1：打开电脑浏览器，输入以上的地址即可互传" android:textSize="12sp" android:textColor="#E2F5EF" android:lineSpacingExtra="2dp" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:layout_marginTop="3dp" android:text="方式2：手机浏览器扫描二维码即可互传" android:textSize="12sp" android:textColor="#E2F5EF" />
+            <View android:id="@+id/drag_handle" android:layout_width="match_parent" android:layout_height="24dp" android:layout_marginTop="2dp" android:background="?android:attr/selectableItemBackground" android:contentDescription="向上或向下拖动调整共享文件列表高度" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/file_panel" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:background="#FAFCFB">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="50dp" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="#FFFFFF">
+                <View android:layout_width="3dp" android:layout_height="19dp" android:background="#27AD87" />
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="7dp" android:text="选择要共享的文件列表" android:textSize="15sp" android:textColor="#263A34" android:textStyle="bold" />
+                <Button android:id="@+id/search_toggle" android:layout_width="36dp" android:layout_height="44dp" android:minWidth="0dp" android:padding="0dp" android:text="⌕" android:textSize="25sp" android:contentDescription="搜索与排序" android:background="?android:attr/selectableItemBackgroundBorderless" />
+                <Button android:id="@+id/add" android:layout_width="40dp" android:layout_height="44dp" android:padding="0dp" android:minWidth="0dp" android:text="⊕" android:textSize="30sp" android:textColor="#27AD87" android:contentDescription="添加共享文件" android:background="?android:attr/selectableItemBackgroundBorderless" />
+            </LinearLayout>
+            <TextView android:id="@+id/export_notice" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" android:maxLines="2" android:ellipsize="end" android:paddingHorizontal="12dp" android:paddingVertical="8dp" android:background="#E4F5EF" android:textColor="#11684F" android:textSize="12sp" android:textStyle="bold" />
+            <LinearLayout android:id="@+id/search_bar" android:layout_width="match_parent" android:layout_height="44dp" android:orientation="horizontal" android:visibility="gone" android:gravity="center_vertical" android:paddingHorizontal="10dp">
+                <EditText android:id="@+id/search" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:singleLine="true" android:inputType="text" android:hint="搜索当前共享列表" android:textSize="14sp" android:importantForAutofill="no" />
+                <Button android:id="@+id/sort" android:layout_width="80dp" android:layout_height="match_parent" android:text="排序 ↓" android:textSize="12sp" android:background="?android:attr/selectableItemBackgroundBorderless" />
+            </LinearLayout>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/files" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingBottom="8dp" />
+                <LinearLayout android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+                    <ImageView android:layout_width="150dp" android:layout_height="110dp" android:src="@drawable/empty_files" android:importantForAccessibility="no" />
+                    <TextView android:id="@+id/empty_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="共享文件为空，请先导入" android:textColor="#8C9C96" android:textSize="15sp" />
+                </LinearLayout>
+            </FrameLayout>
+            <TextView android:id="@+id/storage" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="12dp" android:paddingVertical="5dp" android:textColor="#7D8D86" android:textSize="10sp" android:maxLines="2" android:ellipsize="middle" />
+        </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="14dp" android:paddingVertical="10dp" android:background="#F4F8F5">
-        <TextView android:id="@+id/nearby_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="等待扫描" android:textColor="#263A34" android:textSize="13sp" android:textStyle="bold" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="请将华为手机连接同一 Wi-Fi 并开启「华为分享」。首次查找建议设为「所有人可见（10分钟）」或停留在分享接收页并保持亮屏。" android:textSize="11sp" android:textColor="#7D8D86" android:lineSpacingExtra="2dp" />
+    <ScrollView android:id="@+id/about_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:fillViewport="true">
+        <TextView android:id="@+id/about_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="24dp" android:textColor="#283F36" android:textSize="16sp" android:lineSpacingExtra="7dp" />
+    </ScrollView>
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#E6EEE9" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="62dp" android:orientation="horizontal" android:background="#FFFFFF">
+        <TextView android:id="@+id/nav_transfer" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▱\n传电脑" android:textColor="#169778" android:textSize="15sp" android:background="?android:attr/selectableItemBackground" />
+        <TextView android:id="@+id/nav_about" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ⓘ\n关于我们" android:textColor="#7E8883" android:textSize="15sp" android:background="?android:attr/selectableItemBackground" />
     </LinearLayout>
-    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-        <androidx.recyclerview.widget.RecyclerView android:id="@+id/nearby_devices" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingTop="5dp" android:paddingBottom="8dp" />
-        <TextView android:id="@+id/nearby_empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:padding="28dp" android:text="正在扫描局域网设备…" android:textColor="#7D8D86" android:textSize="14sp" />
-    </FrameLayout>
 </LinearLayout>
-<ScrollView android:id="@+id/about_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:fillViewport="true">
-<TextView android:id="@+id/about_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="28dp" android:textColor="#283F36" android:textSize="17sp" android:lineSpacingExtra="10dp" />
-</ScrollView>
-<View android:layout_width="match_parent" android:layout_height="1dp" android:background="#E6EEE9" />
-<LinearLayout android:layout_width="match_parent" android:layout_height="62dp" android:orientation="horizontal" android:background="#FFFFFF">
-<TextView android:id="@+id/nav_transfer" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▱
-传电脑" android:textColor="#169778" android:textSize="15sp" android:background="?android:attr/selectableItemBackground" />
-<TextView android:id="@+id/nav_devices" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="◎
-附近设备" android:textColor="#7E8883" android:textSize="15sp" android:background="?android:attr/selectableItemBackground" />
-<TextView android:id="@+id/nav_about" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ⓘ
-关于我们" android:textColor="#7E8883" android:textSize="15sp" android:background="?android:attr/selectableItemBackground" />
-</LinearLayout></LinearLayout>

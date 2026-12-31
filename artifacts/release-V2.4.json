@@ -1,0 +1,32 @@
+{
+    "version":  "V2.4",
+    "versionName":  "2.4",
+    "versionCode":  24,
+    "artifact":  "artifacts/app-debug-V2.4.apk",
+    "sizeBytes":  2925504,
+    "sha256":  "66085dae036ce124b4580e4c1a63e308e4039e836e8f406f74bd0704d9f249b8",
+    "builtAt":  "2026-12-31T12:43:17.7185279+08:00",
+    "result":  "package_successful_device_acceptance_pending",
+    "published":  false,
+    "checks":  {
+                   "coreTests":  {
+                                     "failed":  0,
+                                     "skipped":  1,
+                                     "total":  78,
+                                     "passed":  77
+                                 },
+                   "build":  "passed",
+                   "lint":  "0 errors, 40 warnings",
+                   "javascript":  "passed",
+                   "headlessBrowser":  "passed; actual Java core, not Android runtime",
+                   "signature":  "APK signature verified",
+                   "deviceInstall":  "blocked: adb device list was empty after the build; install not performed"
+               },
+    "commands":  [
+                     "gradle core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --rerun-tasks --console=plain --max-workers=2",
+                     "node --check app/src/main/assets/app.js",
+                     "python tools/test_browser_reliability.py",
+                     "apksigner verify --verbose",
+                     "aapt dump badging"
+                 ]
+}

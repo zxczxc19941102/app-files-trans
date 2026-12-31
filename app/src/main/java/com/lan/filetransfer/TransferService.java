@@ -31,7 +31,7 @@ public final class TransferService extends Service {
     public static SharedPreferences settings(Context c){return c.getSharedPreferences("service_policy",Context.MODE_PRIVATE);}
     public static boolean enabled(Context c){return settings(c).getBoolean("user_enabled",false);}
     public static boolean continuous(Context c){return settings(c).getBoolean("continuous",false);}
-    public static void requestStop(Context c){settings(c).edit().putBoolean("user_enabled",false).apply();c.startService(new Intent(c,TransferService.class).setAction(STOP));}
+    public static void requestStop(Context c){settings(c).edit().putBoolean("user_enabled",false).putBoolean("explicit_stop",true).apply();c.startService(new Intent(c,TransferService.class).setAction(STOP));}
     @Override public void onCreate(){
         super.onCreate();owner=this;
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("transfer","局域网传输服务",NotificationManager.IMPORTANCE_LOW));
@@ -63,8 +63,8 @@ public final class TransferService extends Service {
     private void schedule(){main.removeCallbacks(change);if(!destroyed)main.postDelayed(change,400);}
     @Override public int onStartCommand(Intent intent,int flags,int id){
         String action=intent==null?"":intent.getAction();
-        if(STOP.equals(action)){settings(this).edit().putBoolean("user_enabled",false).apply();stopSelf();return START_NOT_STICKY;}
-        if(START.equals(action))settings(this).edit().putBoolean("user_enabled",true).apply();
+        if(STOP.equals(action)){settings(this).edit().putBoolean("user_enabled",false).putBoolean("explicit_stop",true).apply();stopSelf();return START_NOT_STICKY;}
+        if(START.equals(action))settings(this).edit().putBoolean("user_enabled",true).putBoolean("explicit_stop",false).apply();
         if(!enabled(this)){stopSelf();return START_NOT_STICKY;}
         Snapshot initial=new Snapshot(ServicePolicy.State.STARTING,Collections.emptyList(),"正在检查局域网",0);
         if(Build.VERSION.SDK_INT>=29)startForeground(120,notification(initial),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);else startForeground(120,notification(initial));

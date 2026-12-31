@@ -10,5 +10,6 @@ public final class ServicePolicy {
         if(bound)return State.RUNNING;
         return recovering?State.RECOVERING:State.STARTING;
     }
+    public static boolean automaticLaunchAllowed(boolean explicitlyStopped){return !explicitlyStopped;}
     public static boolean holdLocks(boolean userEnabled,boolean network,boolean continuous,int active){return userEnabled&&network&&(continuous||active>0);}
 }

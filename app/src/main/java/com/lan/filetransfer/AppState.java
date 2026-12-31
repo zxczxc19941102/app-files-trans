@@ -3,11 +3,15 @@ package com.lan.filetransfer;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import com.lan.filetransfer.core.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Process-local application repository. All calls that touch providers run off the main thread. */
 public final class AppState implements TransferServer.Access {
@@ -16,9 +20,16 @@ public final class AppState implements TransferServer.Access {
     private final SharedRepository repository;
     private final TransferManager transfers;
     private final AccessControl authorization=new AccessControl();
+    private final ExecutorService exportExecutor=Executors.newSingleThreadExecutor();
+    private final Set<String> exporting=ConcurrentHashMap.newKeySet();
     private final Map<String,CachedAvailability> availabilityCache=new HashMap<>();
     private static final class CachedAvailability {final long time=System.currentTimeMillis();final boolean available;CachedAvailability(boolean value){available=value;}}
     @Override public void activityChanged(){TransferService.activityChanged();}
+    @Override public void fileReceived(SharedFile file){if(file!=null&&file.canModify())queueExport(file.id,false);}
+    public void autoExportPendingReceived(){for(SharedFile file:repository.list())if(file.canModify())queueExport(file.id,false);}
+    public void exportReceived(String id,boolean force){queueExport(id,force);}
+    private void queueExport(String id,boolean force){android.content.SharedPreferences prefs=TransferService.settings(context);if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q){recordExportNotice("已接收文件“"+id+"”；此系统版本请使用系统分享",false);return;}if(!force&&prefs.getBoolean("auto_exported_"+id,false))return;if(!exporting.add(id))return;exportExecutor.execute(()->{try{ReceivedFileExporter.export(context.getContentResolver(),repository,id);prefs.edit().putBoolean("auto_exported_"+id,true).commit();SharedFile file=repository.get(id);recordExportNotice("已自动导出“"+file.displayName+"”到 Download/文件传输助手，可在 MT 管理器查看",true);}catch(IOException|RuntimeException e){recordExportNotice("文件自动导出失败："+(e.getMessage()==null?"存储不可用":e.getMessage())+"；点击文件可重试",false);}finally{exporting.remove(id);}});}
+    private void recordExportNotice(String message,boolean success){TransferService.settings(context).edit().putString("auto_export_notice",message).putBoolean("auto_export_notice_success",success).putLong("auto_export_notice_time",System.currentTimeMillis()).apply();}
     @Override public TransferManager transfers(){return transfers;}
     @Override public AccessControl authorization(){return authorization;}
     public void configureAuthorization(String token){authorization.configure(token);}

@@ -17,6 +17,7 @@ public class ReliabilityTest {
     private String create(String name,long size)throws Exception{String id=SharedFile.newId();manager.create(TransferServer.map("uploadId",id,"name",name,"size",size,"fingerprint","sample"));return id;}
     private void expect(String code,Operation op)throws Exception{try{op.run();fail("Expected "+code);}catch(ApiException e){assertEquals(code,e.code);}}
     private interface Operation{void run()throws Exception;}
+    @Test public void explicitStopBlocksAutomaticServiceLaunch(){assertTrue(ServicePolicy.automaticLaunchAllowed(false));assertFalse(ServicePolicy.automaticLaunchAllowed(true));}
     @Test public void acknowledgedChunksSurviveRestartAndDuplicateCompletion()throws Exception{
         String id=create("中文 😀.txt",6);manager.append(id,0,3,new ByteArrayInputStream(new byte[]{1,2,3}));
         repo=new SharedRepository(repo.root(),metadata);manager=new TransferManager(repo,tasks);assertEquals(3L,manager.get(id).get("offset"));assertEquals("PAUSED",manager.get(id).get("state"));

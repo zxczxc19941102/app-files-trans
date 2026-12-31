@@ -19,6 +19,7 @@ public final class TransferServer implements AutoCloseable {
         InputStream asset(String name) throws IOException;
         Map<String,Object> status();
         default void activityChanged(){}
+        default void fileReceived(SharedFile file){}
         default TransferManager transfers(){return null;}
         default AccessControl authorization(){return null;}
         default InputStream openAt(SharedFile file,long offset)throws IOException {
@@ -89,6 +90,7 @@ public final class TransferServer implements AutoCloseable {
                     long offset;try{String value=r.query.get("offset");if(value==null||!value.matches("[0-9]+"))throw new NumberFormatException();offset=Long.parseLong(value);}catch(NumberFormatException e){throw new ApiException(400,"INVALID_OFFSET","缺少有效偏移量");}
                     continueRequest(c,r);task=tm.append(id,offset,r.length,c.in);
                 }else task=tm.action(id,p[4],body(c,r));
+                if(p[4].equals("complete")&&"COMPLETED".equals(task.get("state")))access.fileReceived(repo.get(id));
                 json(c,200,map("success",true,"task",task));return;
             }
             throw new ApiException(405,"METHOD_NOT_ALLOWED","接口方法不允许");
@@ -124,7 +126,7 @@ public final class TransferServer implements AutoCloseable {
             try {
                 String name=r.query.get("name");if(name==null||name.isBlank())throw new ApiException(400,"NAME_REQUIRED","缺少上传文件名");
                 try(SharedRepository.Upload upload=repo.beginUpload(name,r.length)) {
-                    continueRequest(c,r);SharedFile file=upload.receive(c.in);json(c,201,map("success",true,"file",file.json(true)));
+                    continueRequest(c,r);SharedFile file=upload.receive(c.in);access.fileReceived(file);json(c,201,map("success",true,"file",file.json(true)));
                 }
             } finally{uploads.release();if(tm!=null)tm.releaseLegacyUpload();}return;
         }
