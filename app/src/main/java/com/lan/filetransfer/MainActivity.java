@@ -2,6 +2,8 @@ package com.lan.filetransfer;
 
 import android.Manifest;
 import android.app.*;
+import android.animation.ValueAnimator;
+import android.view.animation.DecelerateInterpolator;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
@@ -33,6 +35,10 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean refreshing=new AtomicBoolean();
     private TextView address,status,storage,emptyText,exportNotice;
     private int currentTab;
+    private final Set<String> pairedFileIds=new HashSet<>();
+    private float headerExpansion;
+    private int maxQrSize;
+    private android.graphics.drawable.GradientDrawable cardBackground;
     private ImageView qr;
     private Button startStop;
     private EditText search;
@@ -43,49 +49,69 @@ public final class MainActivity extends Activity {
     private String currentUrl="",renderedUrl="";
     private int sort=2;
     private boolean resumed;
-    private LinearLayout headerPanel,qrActionRow,qrCard,serviceControls;
+    private LinearLayout qrActionRow,qrCard;
     private float dragStartY;
+    private boolean dragMoved;
     private int dragStartHeight;
     private Bitmap qrBitmap;
     private PopupWindow popup;
+    private ValueAnimator snapAnimator;
 
+    private final Runnable peersTick=new Runnable(){@Override public void run(){if(!resumed)return;if(currentTab==2)updateDevices();main.postDelayed(this,1000);}};
     private final Runnable tick=new Runnable(){@Override public void run(){if(!resumed)return;refresh();main.postDelayed(this,2000);}};
 
     @Override public void onCreate(Bundle saved){
-        super.onCreate(saved);currentTab=saved==null?0:Math.max(0,Math.min(1,saved.getInt("currentTab",0)));setContentView(R.layout.activity_main);View root=findViewById(R.id.root);
+        super.onCreate(saved);currentTab=saved==null?0:Math.max(0,Math.min(2,saved.getInt("currentTab",0)));setContentView(R.layout.activity_main);View root=findViewById(R.id.root);
         if(Build.VERSION.SDK_INT>=30){getWindow().setDecorFitsSystemWindows(false);root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});}else root.setFitsSystemWindows(true);root.setBackgroundColor(Color.rgb(22,151,120));
-        address=findViewById(R.id.address);status=findViewById(R.id.status);storage=findViewById(R.id.storage);emptyText=findViewById(R.id.empty_text);exportNotice=findViewById(R.id.export_notice);qr=findViewById(R.id.qr);startStop=findViewById(R.id.start_stop);search=findViewById(R.id.search);headerPanel=findViewById(R.id.header_panel);qrActionRow=findViewById(R.id.qr_action_row);qrCard=findViewById(R.id.qr_card);serviceControls=findViewById(R.id.service_controls);
-        RecyclerView list=findViewById(R.id.files);list.setLayoutManager(new LinearLayoutManager(this));list.setAdapter(adapter);findViewById(R.id.add).setOnClickListener(v->importFiles());findViewById(R.id.menu).setOnClickListener(this::menu);address.setOnClickListener(v->copyAddress());startStop.setOnClickListener(v->toggleService());findViewById(R.id.nav_transfer).setOnClickListener(v->switchTab(0));findViewById(R.id.nav_about).setOnClickListener(v->switchTab(1));
+        address=findViewById(R.id.address);status=findViewById(R.id.status);storage=findViewById(R.id.storage);emptyText=findViewById(R.id.empty_text);exportNotice=findViewById(R.id.export_notice);qr=findViewById(R.id.qr);startStop=findViewById(R.id.start_stop);search=findViewById(R.id.search);qrActionRow=findViewById(R.id.qr_action_row);qrCard=findViewById(R.id.qr_card);
+        RecyclerView list=findViewById(R.id.files);list.setLayoutManager(new LinearLayoutManager(this));list.setAdapter(adapter);findViewById(R.id.add).setOnClickListener(v->importFiles());findViewById(R.id.menu).setOnClickListener(this::menu);address.setOnClickListener(v->copyAddress());startStop.setOnClickListener(v->toggleService());findViewById(R.id.nav_transfer).setOnClickListener(v->switchTab(0));findViewById(R.id.nav_about).setOnClickListener(v->switchTab(1));findViewById(R.id.nav_devices).setOnClickListener(v->switchTab(2));
         findViewById(R.id.search_toggle).setOnClickListener(v->{View bar=findViewById(R.id.search_bar);bar.setVisibility(bar.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);});findViewById(R.id.sort).setOnClickListener(v->new AlertDialog.Builder(this).setTitle("共享文件排序").setSingleChoiceItems(new String[]{"名称 A-Z","大小 从大到小","添加时间 最新在前"},sort,(d,which)->{sort=which;applyList();d.dismiss();}).show());search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){applyList();}public void afterTextChanged(Editable e){}});
         ((TextView)findViewById(R.id.about_text)).setText("文件传输助手 · V"+BuildConfig.VERSION_NAME+"\n固定端口：12123\n\n手机与电脑连接可信的同一 Wi-Fi 或手机热点。打开应用后自动启动服务，电脑访问手机显示的地址。手机添加共享文件，电脑上传的文件会自动复制到 Download/文件传输助手。\n\n默认无需配对；可设置4位访问码限制网页访问。HTTP未加密，请勿映射到公网。后台在线受系统省电策略影响。应用专属接收原件可能随卸载删除。");switchTab(currentTab);
-        View.OnTouchListener resize=(view,event)->{switch(event.getActionMasked()){case MotionEvent.ACTION_DOWN:dragStartY=event.getRawY();dragStartHeight=headerPanel.getHeight();return true;case MotionEvent.ACTION_MOVE:setHeaderHeight(dragStartHeight+Math.round(event.getRawY()-dragStartY));return true;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:view.performClick();return true;default:return false;}};findViewById(R.id.drag_handle).setOnTouchListener(resize);qrActionRow.setOnTouchListener(resize);
-        try{state=AppState.get(this);state.autoExportPendingReceived();}catch(IOException e){toast("共享文件存储初始化失败："+e.getMessage());}root.post(()->{setHeaderHeight(dp(470));ensureServiceStarted();});
+        cardBackground=new android.graphics.drawable.GradientDrawable();cardBackground.setCornerRadius(dp(12));qrCard.setBackground(cardBackground);
+        View.OnTouchListener resize=(view,event)->{
+            switch(event.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:
+                    if(snapAnimator!=null)snapAnimator.cancel();dragMoved=false;dragStartY=event.getRawY();dragStartHeight=Math.round(headerExpansion*dp(84));return true;
+                case MotionEvent.ACTION_MOVE:
+                    float delta=event.getRawY()-dragStartY;if(Math.abs(delta)>dp(6))dragMoved=true;
+                    if(dragMoved)setHeaderExpansion((dragStartHeight-delta)/dp(84));return true;
+                case MotionEvent.ACTION_UP:
+                    if(!dragMoved)view.performClick();else animateHeaderTo(headerExpansion>=.5f?1f:0f);return true;
+                case MotionEvent.ACTION_CANCEL:
+                    if(dragMoved)animateHeaderTo(headerExpansion>=.5f?1f:0f);return true;
+                default:return true;
+            }
+        };
+        for(int id:new int[]{R.id.header_panel,R.id.drag_handle,R.id.qr_card,R.id.qr,R.id.address,R.id.header_title,R.id.way1,R.id.way2,R.id.qr_action_row,R.id.empty,R.id.storage})findViewById(id).setOnTouchListener(resize);
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int size=Math.max(dp(72),Math.min(dp(224),Math.min((r-l-v.getPaddingLeft()-v.getPaddingRight())-dp(150),(b-t-v.getPaddingTop()-v.getPaddingBottom())-dp(280))));if(size!=maxQrSize){maxQrSize=size;setHeaderExpansion(headerExpansion);}});
+        try{state=AppState.get(this);state.autoExportPendingReceived();}catch(IOException e){toast("共享文件存储初始化失败："+e.getMessage());}root.post(()->{setHeaderExpansion(0f);ensureServiceStarted();});
     }
-    @Override protected void onResume(){super.onResume();resumed=true;main.removeCallbacks(tick);main.post(tick);}
-    @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);super.onPause();}
+    @Override protected void onResume(){super.onResume();resumed=true;main.removeCallbacks(tick);main.post(tick);main.post(peersTick);}
+    @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);main.removeCallbacks(peersTick);super.onPause();}
     @Override protected void onSaveInstanceState(Bundle out){out.putInt("currentTab",currentTab);super.onSaveInstanceState(out);}
-    @Override protected void onDestroy(){if(popup!=null)popup.dismiss();main.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(snapAnimator!=null)snapAnimator.cancel();if(popup!=null)popup.dismiss();main.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
     private void refresh(){
         updateConnection();
         if(!refreshing.compareAndSet(false,true))return;
         io.execute(()->{
             try {
-                AppState s=AppState.get(this);List<SharedFile> items=s.repository().list();Map<String,Boolean> ok=new HashMap<>();
+                AppState s=AppState.get(this);List<SharedFile> items=s.visibleFiles();Map<String,Boolean> ok=new HashMap<>();
                 for(SharedFile f:items){if(Thread.currentThread().isInterrupted())return;ok.put(f.id,s.available(f));}
                 long free=s.repository().root().getUsableSpace();String root=s.repository().root().getAbsolutePath(),warning=s.repository().warning()+s.transfers().warning();android.content.SharedPreferences prefs=TransferService.settings(this);String notice=prefs.getString("auto_export_notice","");long noticeTime=prefs.getLong("auto_export_notice_time",0);boolean noticeOk=prefs.getBoolean("auto_export_notice_success",false);
-                main.post(()->{if(isDestroyed())return;state=s;all=items;availability=ok;storage.setText("接收目录："+root+"\n可用 "+FileNames.size(free)+(warning.isEmpty()?"":" · "+warning));boolean show=!notice.isEmpty()&&System.currentTimeMillis()-noticeTime<7L*24*60*60*1000;exportNotice.setVisibility(show?View.VISIBLE:View.GONE);exportNotice.setText(notice);exportNotice.setTextColor(Color.parseColor(noticeOk?"#166D52":"#A23A35"));applyList();});
+                main.post(()->{if(isDestroyed())return;state=s;all=items;pairedFileIds.clear();for(SharedFile item:items)if(s.pairedTransfer(item))pairedFileIds.add(item.id);availability=ok;storage.setText("接收目录："+root+"\n可用 "+FileNames.size(free)+(warning.isEmpty()?"":" · "+warning));boolean show=!notice.isEmpty()&&System.currentTimeMillis()-noticeTime<7L*24*60*60*1000;exportNotice.setVisibility(show?View.VISIBLE:View.GONE);exportNotice.setText(notice);exportNotice.setTextColor(Color.parseColor(noticeOk?"#166D52":"#A23A35"));applyList();});
             }catch(IOException|RuntimeException e){main.post(()->{if(!isDestroyed()){status.setText("存储初始化失败");emptyText.setText("共享列表读取失败，未覆盖原数据");toast(e.getMessage());}});}
             finally{refreshing.set(false);}
         });
     }
-    private void updateConnection(){TransferService.Snapshot service=TransferService.snapshot;List<NetworkAddresses.Address> addresses=TransferService.enabled(this)&&service.state!=ServicePolicy.State.STOPPED?service.addresses:NetworkAddresses.find(this);NetworkAddresses.Address chosen=addresses.isEmpty()?null:addresses.get(0);boolean running=TransferService.running;String newUrl=chosen!=null&&running?chosen.url():"";startStop.setEnabled(true);startStop.setText(running||TransferService.starting?"停止服务":"启动服务");String stateMessage=!running&&!TransferService.starting&&TransferService.enabled(this)?"服务未运行，正在尝试启动":"服务未运行";status.setText((running||TransferService.starting?service.message:stateMessage)+" · "+(TransferService.continuous(this)?"持续在线":"智能省电")+" · "+service.active+" 个任务");status.setMaxLines(3);if(!newUrl.equals(currentUrl)||!newUrl.equals(renderedUrl)){currentUrl=newUrl;address.setText(newUrl.isEmpty()?"启动后显示访问地址":newUrl+"  ▣");if(newUrl.isEmpty()){qr.setImageResource(R.drawable.empty_files);qrBitmap=null;renderedUrl="";}else{renderedUrl=newUrl;String expected=newUrl;io.execute(()->{try{Bitmap bitmap=createQr(expected);main.post(()->{if(!isDestroyed()&&expected.equals(currentUrl)){qrBitmap=bitmap;qr.setImageBitmap(bitmap);}});}catch(WriterException e){main.post(()->toast("二维码生成失败"));}});}}if(currentUrl.isEmpty()&&qr.getDrawable()==null)qr.setImageResource(R.drawable.empty_files);}
+    private void updateConnection(){TransferService.Snapshot service=TransferService.snapshot;List<NetworkAddresses.Address> addresses=TransferService.enabled(this)&&service.state!=ServicePolicy.State.STOPPED?service.addresses:NetworkAddresses.find(this);NetworkAddresses.Address chosen=addresses.isEmpty()?null:addresses.get(0);boolean running=TransferService.running;String newUrl=chosen!=null&&running?chosen.url():"";startStop.setEnabled(true);startStop.setText(TransferService.enabled(this)?"停止服务":"启动服务");String stateMessage=TransferService.enabled(this)?service.message:(addresses.isEmpty()?"未连接 Wi-Fi 或热点":"服务未运行");status.setText((running||TransferService.starting?service.message:stateMessage)+" · "+(TransferService.continuous(this)?"持续在线":"智能省电")+" · "+service.active+" 个任务");status.setMaxLines(3);if(!newUrl.equals(currentUrl)||!newUrl.equals(renderedUrl)){currentUrl=newUrl;address.setText(newUrl.isEmpty()?"启动后显示访问地址":newUrl+"  ▣");if(newUrl.isEmpty()){qr.setImageResource(R.drawable.empty_files);qrBitmap=null;renderedUrl="";}else{renderedUrl=newUrl;String expected=newUrl;io.execute(()->{try{Bitmap bitmap=createQr(expected);main.post(()->{if(!isDestroyed()&&expected.equals(currentUrl)){qrBitmap=bitmap;qr.setImageBitmap(bitmap);}});}catch(WriterException e){main.post(()->toast("二维码生成失败"));}});}}if(currentUrl.isEmpty()&&qr.getDrawable()==null)qr.setImageResource(R.drawable.empty_files);}
     public static Bitmap createQr(String url)throws WriterException {
         Map<EncodeHintType,Object> hints=new EnumMap<>(EncodeHintType.class);hints.put(EncodeHintType.MARGIN,4);hints.put(EncodeHintType.ERROR_CORRECTION,ErrorCorrectionLevel.M);hints.put(EncodeHintType.CHARACTER_SET,"UTF-8");
         BitMatrix matrix=new QRCodeWriter().encode(url,BarcodeFormat.QR_CODE,512,512,hints);Bitmap b=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
         int[] pixels=new int[512*512];for(int y=0;y<512;y++)for(int x=0;x<512;x++)pixels[y*512+x]=matrix.get(x,y)?Color.BLACK:Color.WHITE;b.setPixels(pixels,0,512,0,0,512,512);return b;
     }
     private void toggleService(){
-        if(TransferService.running||TransferService.starting){TransferService.requestStop(this);main.postDelayed(this::refresh,300);return;}
+        if(TransferService.enabled(this)){TransferService.requestStop(this);main.postDelayed(this::refresh,300);return;}
+        if(NetworkAddresses.find(this).isEmpty())toast("尚未连接可用 Wi-Fi 或热点;服务将等待网络,连接后自动开放访问地址");
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);return;}
         startServiceNow();
     }
@@ -118,8 +144,8 @@ public final class MainActivity extends Activity {
     private void chooseMode(){new AlertDialog.Builder(this).setTitle("运行模式").setSingleChoiceItems(new String[]{"智能省电：仅活动传输时持锁，锁屏在线受系统限制","持续在线：服务运行时持锁，耗电较高"},TransferService.continuous(this)?1:0,(d,n)->{
         TransferService.settings(this).edit().putBoolean("continuous",n==1).apply();if(TransferService.enabled(this))startService(new Intent(this,TransferService.class).setAction(TransferService.REFRESH));d.dismiss();refresh();
     }).setNeutralButton("系统后台设置",(d,n)->new AlertDialog.Builder(this).setTitle("后台运行指引").setMessage("OPPO / 一加 / 真我：应用信息 → 电池耗电管理，按需允许后台活动、自启动。菜单名称随系统版本变化。可在最近任务中锁定应用。\n\n其他系统：应用信息 → 电池 → 不受限制。持续在线更耗电，仍不能保证系统不回收。强行停止或重启手机后请手动启动服务。\n\n省电/Doze 和厂商策略可能中断网络；恢复后仅恢复用户开启的服务。").setPositiveButton("打开应用设置",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).setNegativeButton("关闭",null).show()).setNegativeButton("取消",null).show();}
-    private void pairing(){String current=TransferService.settings(this).getString("pairing_token","");LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(24),dp(4),dp(24),dp(8));TextView hint=new TextView(this);hint.setText("留空：可信局域网内设备可直接访问\n填写4位数字：网页必须先输入配对码");hint.setTextColor(Color.parseColor("#5B6C65"));hint.setTextSize(14);panel.addView(hint);EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});input.setHint("4位数字（留空则关闭授权）");input.setText(current);input.setGravity(Gravity.CENTER);input.setTextSize(24);input.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);panel.addView(input,new LinearLayout.LayoutParams(-1,dp(64)));new AlertDialog.Builder(this).setTitle("局域网访问授权").setView(panel).setMessage("HTTP 未加密，仅在可信局域网使用。更改授权后已有网页会话立即失效。").setPositiveButton("保存",(dialog,which)->{String code=input.getText().toString().trim();if(!code.isEmpty()&&!AccessControl.isPairingCode(code)){toast("请输入完整的4位数字");return;}setPairing(code);}).setNeutralButton("生成随机码",(dialog,which)->setPairing(AccessControl.newPairingCode())).setNegativeButton("取消",null).show();}
-    private void setPairing(String token){io.execute(()->{try{AppState app=AppState.get(this);if(!TransferService.settings(this).edit().putString("pairing_token",token).commit())throw new IOException("授权设置保存失败");app.configureAuthorization(token);main.post(()->{toast(token.isEmpty()?"访问授权已关闭":"4位配对码已启用");refresh();});}catch(IOException e){main.post(()->toast(e.getMessage()));}});}
+    private void pairing(){String current=TransferService.settings(this).getString("pairing_token","");LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(24),dp(4),dp(24),dp(8));TextView hint=new TextView(this);hint.setText("留空:信任局域网内设备可直接访问\n填写4位数字:网页必须先输入配对码");hint.setTextColor(Color.parseColor("#5B6C65"));hint.setTextSize(14);panel.addView(hint);EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});input.setHint("4位数字（留空关闭配对码）");input.setText(current);input.setGravity(Gravity.CENTER);input.setTextSize(24);input.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);panel.addView(input,new LinearLayout.LayoutParams(-1,dp(64)));new AlertDialog.Builder(this).setTitle("局域网访问授权").setView(panel).setMessage("HTTP未加密;仅在可信局域网使用。更改授权后网页需要重新连接。关闭后配对文件隐藏，重新启用后恢复显示。").setPositiveButton("保存",(dialog,which)->{String code=input.getText().toString().trim();if(!code.isEmpty()&&!AccessControl.isPairingCode(code)){toast("请输入完整的4位数字");return;}setPairing(code);}).setNeutralButton("生成随机码",(dialog,which)->setPairing(AccessControl.newPairingCode())).setNegativeButton("取消",(dialog,which)->dialog.dismiss()).show();}
+    private void setPairing(String token){io.execute(()->{try{int removed=AppState.get(this).changeAuthorization(token);main.post(()->{String message=token.isEmpty()?"访问授权已关闭":"4位配对码已启用";if(removed>0)message+="，"+removed+"条配对文件已隐藏（重新启用后恢复）";toast(message);refresh();});}catch(IOException error){main.post(()->toast(error.getMessage()));}});}
     private void taskCenter(){
         TextView text=new TextView(this);text.setTextSize(13);text.setPadding(dp(16),dp(12),dp(16),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(text);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("持久化传输任务").setView(scroll).setPositiveButton("关闭",null).create();
@@ -149,26 +175,46 @@ public final class MainActivity extends Activity {
         adapter.set(visible);findViewById(R.id.empty).setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);emptyText.setText(all.isEmpty()?"共享文件为空，请先导入":"没有匹配的共享文件");
     }
     private void actions(SharedFile file){
-        boolean received=file.canModify();String[] options=received?new String[]{"通过系统分享","取消共享（保留文件）","重命名","删除接收文件","重新导出到公共下载目录"}:new String[]{"通过系统分享","取消共享（保留原文件）"};
+        boolean received=file.canModify();String[] options=received?new String[]{"通过系统分享","只取消共享（保留文件）","重命名","删除文件","重新导出到公共下载目录"}:new String[]{"通过系统分享","只取消共享（保留原文件）","删除文件"};
         new AlertDialog.Builder(this).setTitle(file.displayName).setItems(options,(dialog,index)->{
-            if(index==0&&!availability.getOrDefault(file.id,false)){toast("文件不可用，请重新导入");return;}Uri uri=received?Uri.parse("content://com.lan.filetransfer.files/received/"+file.id):Uri.parse(file.location);if(index==0){sendShare(uri,file.mimeType,file.displayName);return;}if(received&&index==4){confirmReceivedExport(file.id);return;}int actionIndex=index-1;
-            if(actionIndex==0){
-                new AlertDialog.Builder(this).setTitle("取消共享？").setMessage("仅移除共享记录，不删除手机原文件。你也可以选择“删除接收文件”永久删除APP接收目录中的文件。").setNegativeButton("返回",null).setPositiveButton("仅取消共享",(a,b)->mutate(()->state.repository().unshare(file.id))).show();
-            }else if(received&&actionIndex==1){
-                EditText input=new EditText(this);input.setSingleLine(true);input.setText(file.displayName);
-                new AlertDialog.Builder(this).setTitle("重命名接收文件").setView(input).setNegativeButton("取消",null).setPositiveButton("保存",(a,b)->mutate(()->state.repository().rename(file.id,input.getText().toString()))).show();
-            }else if(received&&actionIndex==2){
-                new AlertDialog.Builder(this).setTitle("永久删除接收文件？").setMessage("将删除APP接收目录中的“"+file.displayName+"”，无法撤销。").setNegativeButton("取消",null).setPositiveButton("永久删除",(a,b)->mutate(()->state.repository().delete(file.id))).show();
-            }
+            if(index==0){if(!availability.getOrDefault(file.id,false)){toast("文件不可用,请重新导入");return;}Uri uri=received?Uri.parse("content://com.lan.filetransfer.files/received/"+file.id):Uri.parse(file.location);sendShare(uri,file.mimeType,file.displayName);return;}
+            if(received&&index==4){confirmReceivedExport(file.id);return;}
+            if(index==1){new AlertDialog.Builder(this).setTitle("确认取消共享?").setMessage("仅从共享列表移除记录,不会删除手机本地文件。").setNegativeButton("返回",null).setPositiveButton("仅取消共享",(a,b)->mutate(()->state.repository().unshare(file.id))).show();return;}
+            if(received&&index==2){EditText input=new EditText(this);input.setSingleLine(true);input.setText(file.displayName);new AlertDialog.Builder(this).setTitle("重命名接收文件").setView(input).setNegativeButton("取消",null).setPositiveButton("保存",(a,b)->mutate(()->state.repository().rename(file.id,input.getText().toString()))).show();return;}
+            deleteSharedFile(file,received);
         }).show();
+    }
+    private void deleteSharedFile(SharedFile file,boolean received){
+        CheckBox deleteLocal=new CheckBox(this);deleteLocal.setText("同时从手机本地删除此接收文件");deleteLocal.setChecked(false);if(!received){deleteLocal.setText("SAF 原文件由其他应用或系统管理,本次只会从共享列表移除");deleteLocal.setEnabled(false);}
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(24),dp(8),dp(24),dp(8));TextView note=new TextView(this);note.setText("默认只从共享列表移除记录。勾选后会同时删除APP接收目录里的本地文件。已导出到公共下载目录的副本不受影响；SAF原文件不会被删除。");note.setTextSize(14);content.addView(note);content.addView(deleteLocal);
+        new AlertDialog.Builder(this).setTitle("删除共享文件").setView(content).setNegativeButton("取消",null).setPositiveButton("确认",(dialog,which)->{boolean deletePhoneFile=received&&deleteLocal.isChecked();mutate(()->{if(deletePhoneFile)state.repository().delete(file.id);else state.repository().unshare(file.id);});}).show();
     }
     private void ensureServiceStarted(){if(TransferService.running||TransferService.starting||!ServicePolicy.automaticLaunchAllowed(TransferService.settings(this).getBoolean("explicit_stop",false)))return;if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);return;}startServiceNow();}
     private void confirmReceivedExport(String id){if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q){toast("Android 10及以上支持导出到公共下载目录");return;}io.execute(()->{try{AppState.get(this).exportReceived(id,true);}catch(IOException e){TransferService.settings(this).edit().putString("auto_export_notice","导出失败："+e.getMessage()).putLong("auto_export_notice_time",System.currentTimeMillis()).apply();}main.post(this::refresh);});}
-    private void setHeaderHeight(int requested){int viewport=Math.max(dp(570),findViewById(R.id.root).getHeight());int min=dp(370),max=Math.max(min,Math.min(dp(540),viewport-dp(180)));int height=Math.max(min,Math.min(requested,max));LinearLayout.LayoutParams hp=(LinearLayout.LayoutParams)headerPanel.getLayoutParams();hp.height=height;headerPanel.setLayoutParams(hp);boolean expanded=height<dp(455);qrActionRow.setOrientation(expanded?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);qrActionRow.setGravity(expanded?Gravity.CENTER_VERTICAL:Gravity.CENTER_HORIZONTAL);LinearLayout.LayoutParams rp=(LinearLayout.LayoutParams)qrActionRow.getLayoutParams();rp.height=dp(expanded?235:325);qrActionRow.setLayoutParams(rp);LinearLayout.LayoutParams cp=(LinearLayout.LayoutParams)qrCard.getLayoutParams();cp.width=dp(expanded?196:232);cp.setMargins(expanded?dp(8):0,dp(2),expanded?dp(4):0,0);qrCard.setLayoutParams(cp);LinearLayout.LayoutParams qp=(LinearLayout.LayoutParams)qr.getLayoutParams();qp.width=dp(expanded?145:174);qp.height=dp(expanded?145:174);qr.setLayoutParams(qp);LinearLayout.LayoutParams sp=(LinearLayout.LayoutParams)serviceControls.getLayoutParams();sp.width=expanded?0:LinearLayout.LayoutParams.WRAP_CONTENT;sp.height=LinearLayout.LayoutParams.WRAP_CONTENT;sp.weight=expanded?1:0;serviceControls.setLayoutParams(sp);}
+    private void animateHeaderTo(float target){if(snapAnimator!=null)snapAnimator.cancel();snapAnimator=ValueAnimator.ofFloat(headerExpansion,target);snapAnimator.setDuration(240);snapAnimator.setInterpolator(new DecelerateInterpolator());snapAnimator.addUpdateListener(value->setHeaderExpansion((Float)value.getAnimatedValue()));snapAnimator.start();}
+    private void setHeaderExpansion(float requested){
+        float progress=Math.max(0f,Math.min(1f,requested));headerExpansion=progress;
+        int limit=maxQrSize>0?maxQrSize:dp(200),min=Math.min(dp(132),Math.round(limit*.72f));
+        int size=min+Math.round((limit-min)*progress);
+        int addressHeight=Math.round(dp(38)*(1f-progress));
+        LinearLayout.LayoutParams qp=(LinearLayout.LayoutParams)qr.getLayoutParams();qp.width=size;qp.height=size;qr.setLayoutParams(qp);
+        LinearLayout.LayoutParams cp=(LinearLayout.LayoutParams)qrCard.getLayoutParams();cp.width=Math.max(size+dp(12),Math.min(limit+dp(12),Math.round(dp(182)*(1f-progress))));cp.setMarginEnd(dp(6));qrCard.setLayoutParams(cp);
+        LinearLayout.LayoutParams ap=(LinearLayout.LayoutParams)address.getLayoutParams();ap.height=addressHeight;address.setLayoutParams(ap);address.setVisibility(addressHeight==0?View.GONE:View.VISIBLE);address.setAlpha(1f-progress);
+        cardBackground.setColor(Color.argb(Math.round(255*(1f-progress)),255,255,255));
+        LinearLayout.LayoutParams rp=(LinearLayout.LayoutParams)qrActionRow.getLayoutParams();rp.height=Math.max(dp(112),size+addressHeight+dp(8)+Math.round(dp(32)*progress));qrActionRow.setLayoutParams(rp);
+    }
     private interface Operation{void run()throws IOException;}
     private void mutate(Operation operation){io.execute(()->{try{operation.run();main.post(()->{toast("操作成功");refresh();});}catch(IOException|RuntimeException e){main.post(()->toast(e.getMessage()));}});}
     private void showAbout(boolean show){switchTab(show?1:0);}
-    private void switchTab(int tab){currentTab=tab==1?1:0;findViewById(R.id.transfer_page).setVisibility(currentTab==0?View.VISIBLE:View.GONE);findViewById(R.id.about_page).setVisibility(currentTab==1?View.VISIBLE:View.GONE);int selected=Color.parseColor("#169778"),idle=Color.parseColor("#7E8883");((TextView)findViewById(R.id.nav_transfer)).setTextColor(currentTab==0?selected:idle);((TextView)findViewById(R.id.nav_about)).setTextColor(currentTab==1?selected:idle);}
+    private void switchTab(int tab){currentTab=tab;findViewById(R.id.transfer_page).setVisibility(tab==0?View.VISIBLE:View.GONE);findViewById(R.id.about_page).setVisibility(tab==1?View.VISIBLE:View.GONE);findViewById(R.id.devices_page).setVisibility(tab==2?View.VISIBLE:View.GONE);int[] ids={R.id.nav_transfer,R.id.nav_about,R.id.nav_devices};for(int i=0;i<ids.length;i++)((TextView)findViewById(ids[i])).setTextColor(Color.parseColor(tab==i?"#169778":"#7E8883"));if(tab==2)updateDevices();}
+    private void updateDevices(){
+        TextView text=findViewById(R.id.devices_text);AppState app=state;
+        if(app==null||!app.discoveryRunning()){text.setText("在线设备\n\n启动局域网服务并连接 Wi-Fi 或热点后开始检测。");return;}
+        StringBuilder result=new StringBuilder("在线设备 · 每秒刷新\n\n");List<Map<String,Object>> peers=app.devices();
+        if(peers.isEmpty())result.append("暂未检测到其他运行文件传输助手的设备。");
+        for(Map<String,Object> peer:peers)result.append(peer.get("deviceName")).append("\n").append(peer.get("address")).append("\n\n");
+        if(!result.toString().contentEquals(text.getText()))text.setText(result);
+    }
     @Override public void onBackPressed(){if(popup!=null&&popup.isShowing())popup.dismiss();else if(currentTab!=0)switchTab(0);else super.onBackPressed();}
     private int dp(int n){return Math.round(getResources().getDisplayMetrics().density*n);}
     private void toast(String message){if(!isFinishing()&&!isDestroyed())Toast.makeText(this,message==null?"操作失败":message,Toast.LENGTH_SHORT).show();}
@@ -182,7 +228,7 @@ public final class MainActivity extends Activity {
         @Override public long getItemId(int position){UUID id=UUID.fromString(data.get(position).id);return id.getMostSignificantBits()^id.getLeastSignificantBits();}
         @Override public int getItemCount(){return data.size();}
         @Override public FileHolder onCreateViewHolder(ViewGroup p,int type){return new FileHolder(LayoutInflater.from(p.getContext()).inflate(R.layout.item_file,p,false));}
-        @Override public void onBindViewHolder(FileHolder h,int position){SharedFile f=data.get(position);h.name.setText(f.displayName);boolean ok=availability.getOrDefault(f.id,false);String date=new SimpleDateFormat("MM-dd HH:mm",Locale.CHINA).format(new Date(f.addedTime));h.meta.setText((ok?FileNames.size(f.size):"文件不可用")+" · "+date+" · "+(f.canModify()?"接收":"SAF"));h.itemView.setAlpha(ok?1f:.55f);h.itemView.setOnClickListener(v->actions(f));h.action.setOnClickListener(v->actions(f));}
+        @Override public void onBindViewHolder(FileHolder h,int position){SharedFile f=data.get(position);h.name.setText((pairedFileIds.contains(f.id)?"\uD83D\uDD10 ":"")+f.displayName);boolean ok=availability.getOrDefault(f.id,false);String date=new SimpleDateFormat("MM-dd HH:mm",Locale.CHINA).format(new Date(f.addedTime));h.meta.setText((ok?FileNames.size(f.size):"文件不可用")+" · "+date+" · "+(f.canModify()?"接收":"SAF"));h.itemView.setAlpha(ok?1f:.55f);h.itemView.setOnClickListener(v->actions(f));h.action.setOnClickListener(v->actions(f));h.name.setOnLongClickListener(v->{actions(f);return true;});}
     }
     private static final class FileHolder extends RecyclerView.ViewHolder{final TextView name,meta;final Button action;FileHolder(View v){super(v);name=v.findViewById(R.id.file_name);meta=v.findViewById(R.id.file_meta);action=v.findViewById(R.id.file_actions);}}
 }

@@ -25,7 +25,7 @@ public final class TransferService extends Service {
     private static volatile TransferService owner;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ResourceLocks locks=new ResourceLocks();
-    private TransferServer server;private AppState app;private volatile boolean destroyed;
+    private TransferServer server;private AppState app;private LanDeviceDiscovery discovery;private WifiManager.MulticastLock multicastLock;private volatile boolean destroyed;
     private ConnectivityManager connectivity;private boolean registered,defaultRegistered;
     private ScheduledFuture<?> periodic;private String lastNotification="";
     public static SharedPreferences settings(Context c){return c.getSharedPreferences("service_policy",Context.MODE_PRIVATE);}
@@ -84,6 +84,7 @@ public final class TransferService extends Service {
                 TransferServer candidate=new TransferServer(app);
                 try{candidate.start();if(destroyed||!enabled(this)){candidate.close();return;}server=candidate;}catch(Exception e){candidate.close();throw e;}
             }
+            startDiscovery();
             int active=server.activeConnections();
             locks.update(ServicePolicy.holdLocks(true,true,continuous(this),active));
             app.transfers().cleanup(System.currentTimeMillis());
@@ -92,7 +93,24 @@ public final class TransferService extends Service {
     }
     public static void activityChanged(){TransferService current=owner;if(current!=null&&!current.destroyed)LIFECYCLE.execute(current::refreshActivity);}
     private void refreshActivity(){if(destroyed||owner!=this||!enabled(this)||server==null||!server.isRunning())return;int active=server.activeConnections();locks.update(ServicePolicy.holdLocks(enabled(this),!snapshot.addresses.isEmpty(),continuous(this),active));publish(ServicePolicy.State.RUNNING,snapshot.addresses,"服务运行中",active);}
-    private void closeResources(){if(server!=null){server.close();server=null;}locks.update(false);}
+    private void startDiscovery(){
+        if(app==null||discovery!=null)return;
+        try{
+            WifiManager wifiManager=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
+            if(wifiManager!=null){multicastLock=wifiManager.createMulticastLock("lantransfer:device-discovery");multicastLock.setReferenceCounted(false);multicastLock.acquire();}
+            LanDeviceDiscovery candidate=new LanDeviceDiscovery(Build.MANUFACTURER+" "+Build.MODEL);candidate.start();discovery=candidate;app.setDiscovery(candidate);
+        }catch(Exception ignored){
+            if(discovery!=null)discovery.close();discovery=null;app.setDiscovery(null);
+            if(multicastLock!=null&&multicastLock.isHeld())multicastLock.release();multicastLock=null;
+        }
+    }
+    private void closeResources(){
+        if(server!=null){server.close();server=null;}
+        if(discovery!=null){discovery.close();discovery=null;}
+        if(multicastLock!=null&&multicastLock.isHeld())multicastLock.release();multicastLock=null;
+        if(app!=null)app.setDiscovery(null);
+        locks.update(false);
+    }
     @Override public void onDestroy(){
         destroyed=true;if(periodic!=null)periodic.cancel(false);main.removeCallbacksAndMessages(null);
         if(registered)try{connectivity.unregisterNetworkCallback(callback);}catch(RuntimeException ignored){}

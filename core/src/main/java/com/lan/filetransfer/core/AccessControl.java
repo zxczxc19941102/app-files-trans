@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 /** Optional LAN pairing; short pairing codes only create cookie sessions and are rate limited. */
 public final class AccessControl {
@@ -21,6 +22,7 @@ public final class AccessControl {
     private final Map<String, Long> sessions = new HashMap<>();
     private final Map<String, PairAttempts> attemptsByAddress = new HashMap<>();
     private String pairingCode = "";
+    private String revision = UUID.randomUUID().toString();
 
     public AccessControl() {
         this(System::currentTimeMillis);
@@ -55,9 +57,23 @@ public final class AccessControl {
     }
 
     public synchronized void configure(String code) {
-        pairingCode = code == null ? "" : code;
+        configure(code, pairingCode.equals(code == null ? "" : code) ? revision : UUID.randomUUID().toString());
+    }
+
+    /** Restores a persisted authorization generation so web sessions detect service restarts reliably. */
+    public synchronized void configure(String code, String generation) {
+        String next = code == null ? "" : code;
+        String nextRevision = generation == null || generation.isEmpty() ? UUID.randomUUID().toString() : generation;
+        if (pairingCode.equals(next) && revision.equals(nextRevision)) return;
+        pairingCode = next;
+        revision = nextRevision;
         sessions.clear();
         attemptsByAddress.clear();
+    }
+
+    /** Opaque public generation used by already-open pages to detect revoked pairing sessions. */
+    public synchronized String revision() {
+        return revision;
     }
 
     public synchronized boolean enabled() {

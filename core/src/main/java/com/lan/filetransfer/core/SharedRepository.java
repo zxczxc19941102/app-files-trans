@@ -61,19 +61,23 @@ public final class SharedRepository {
     }
     private void checkCapacity() throws ApiException { if (files.size() >= MAX_ITEMS) throw new ApiException(409, "LIST_FULL", "共享列表最多支持10000项"); }
     public Upload beginUpload(String name, long expected) throws IOException {
+        return beginUpload(name, expected, null);
+    }
+    public Upload beginUpload(String name, long expected, TransferManager.PairedMarker beforePublish) throws IOException {
         if (expected < 0) throw new ApiException(411, "LENGTH_REQUIRED", "上传必须提供准确Content-Length");
         synchronized(this) { checkCapacity(); }
         if (expected > root.getUsableSpace() - 1024 * 1024) throw new ApiException(507, "NO_SPACE", "手机可用存储空间不足");
         File tmp = FileNames.confined(root, ".upload-" + SharedFile.newId() + ".part");
-        return new Upload(tmp, FileNames.clean(name), expected);
+        return new Upload(tmp, FileNames.clean(name), expected, beforePublish);
     }
     public final class Upload implements AutoCloseable {
         private final File temporary;
         private final String name;
         private final long expected;
+        private final TransferManager.PairedMarker beforePublish;
         private boolean finished;
-        private Upload(File temporary, String name, long expected) throws IOException {
-            this.temporary = temporary; this.name = name; this.expected = expected;
+        private Upload(File temporary, String name, long expected, TransferManager.PairedMarker beforePublish) throws IOException {
+            this.temporary = temporary; this.name = name; this.expected = expected; this.beforePublish = beforePublish;
             if (!temporary.createNewFile()) throw new IOException("无法创建上传临时文件");
         }
         public SharedFile receive(InputStream input) throws IOException {
@@ -97,9 +101,11 @@ public final class SharedRepository {
             synchronized (SharedRepository.this) {
                 checkCapacity();
                 File destination = uniqueDestination(name);
+                String id=SharedFile.newId();
+                if(beforePublish!=null)beforePublish.mark(id);
                 atomicMove(temporary, destination);
                 long now = System.currentTimeMillis();
-                SharedFile f = new SharedFile(SharedFile.newId(), destination.getName(), actual, "application/octet-stream", SharedFile.Source.RECEIVED, destination.getName(), now, destination.lastModified());
+                SharedFile f = new SharedFile(id, destination.getName(), actual, "application/octet-stream", SharedFile.Source.RECEIVED, destination.getName(), now, destination.lastModified());
                 LinkedHashMap<String, SharedFile> next = new LinkedHashMap<>(files); next.put(f.id, f);
                 try { commit(next); finished = true; return f; }
                 catch (IOException e) { Files.deleteIfExists(destination.toPath()); throw e; }
@@ -111,6 +117,9 @@ public final class SharedRepository {
     public synchronized String reserveName(String name) throws IOException { return uniqueDestination(FileNames.clean(name)).getName(); }
     /** Idempotent publication: task journal survives a crash between rename and metadata commit. */
     public synchronized SharedFile publish(String id, File part, String name, long size) throws IOException {
+        return publish(id, part, name, size, false);
+    }
+    public synchronized SharedFile publish(String id, File part, String name, long size, boolean pairedTransfer) throws IOException {
         if(files.containsKey(id))return files.get(id);
         checkCapacity(); File dest=FileNames.confined(root,name);
         if(part.exists()) {
@@ -142,6 +151,17 @@ public final class SharedRepository {
     public synchronized void unshare(String id) throws IOException {
         SharedFile f = get(id); requireIdle(f);
         LinkedHashMap<String,SharedFile> next=new LinkedHashMap<>(files);next.remove(id);commit(next);
+    }
+    /** Removes the specified share records in one metadata transaction while preserving received files. */
+    public synchronized int unshareIds(Collection<String> ids) throws IOException {
+        LinkedHashMap<String,SharedFile> next = new LinkedHashMap<>(files);
+        int removed = 0;
+        for (String id : ids) {
+            SharedFile file = next.get(id);
+            if (file != null) { requireIdle(file); next.remove(id); removed++; }
+        }
+        if (removed > 0) commit(next);
+        return removed;
     }
     public synchronized void delete(String id) throws IOException {
         SharedFile f=get(id);requireIdle(f);File original=receivedFile(f);
@@ -207,7 +227,7 @@ public final class SharedRepository {
             for(int i=0;i<count;i++) {
                 SharedFile f=new SharedFile(in.readUTF(),in.readUTF(),in.readLong(),in.readUTF(),SharedFile.Source.valueOf(in.readUTF()),in.readUTF(),in.readLong(),in.readLong());
                 if(!f.id.matches("[0-9a-f-]{36}")||result.put(f.id,f)!=null)throw new IOException("元数据ID错误");
-                if(f.source==SharedFile.Source.RECEIVED && !FileNames.clean(f.location).equals(f.location))throw new IOException("接收路径错误");
+                if(f.canModify() && !FileNames.clean(f.location).equals(f.location))throw new IOException("接收路径错误");
             }
             long actual=crc.getValue(),expected=in.readLong();if(actual!=expected||in.read()!=-1)throw new IOException("元数据校验失败");return result;
         }

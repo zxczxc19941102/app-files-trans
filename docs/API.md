@@ -11,7 +11,7 @@
 - 必须使用有效 Host（本机 IP:12123）；拒绝伪造域名、跨源 Origin、跨站 Fetch Metadata。非 GET/HEAD API 必须 `X-Lan-Request: 1`。
 - 除 `/`、`/app.js`、`/app.css`、`GET /api/health` 和 `POST /api/auth`，所有接口统一验证可选授权，包括 ZIP 一次性票据兑换。
 - 新安装默认不设置配对码，可信局域网内可直接访问；设置非空4位数字后，除健康检查和配对入口外，请求需有效的 `lan_session` HttpOnly Cookie。手机配对码固定为4位ASCII数字，不能作为 Bearer 凭据或放入 URL；错误尝试按来源 IP 限制，5次失败后冷却60秒。不记访问码、会话令牌日志。
-- POST `/api/auth`：JSON `{"token":"4位数字配对码"}`，返回 `{success:true,expiresIn:43200}` 并设置 HttpOnly/SameSite=Strict/Path=/ Cookie。HTTP 下不能设置 Secure；只适用于可信 LAN。配对失败 401；来源 IP 触发限速返回 429；未设置配对码时该端点返回 409（AUTH_DISABLED）。配对码轮换后旧 Cookie 失效；已开始的响应不强制中断。
+- POST `/api/auth`：JSON `{"token":"4位数字配对码"}`，返回 `{success:true}` 并设置 HttpOnly/SameSite=Strict/Path=/ Cookie。HTTP 下不能设置 Secure；只适用于可信 LAN。配对失败 401；来源 IP 触发限速返回 429；未设置配对码时该端点返回 409（AUTH_DISABLED）。配对码变更使旧 Cookie 失效。网页使用 `/api/health` 的 `authRevision` 判断会话是否已断开，并在 API 请求附带 `X-Lan-Auth-Revision`；版本不一致返回 401 `AUTH_CHANGED`。关闭配对码时，配对来源的文件和任务从公开接口隐藏，按 ID 也不能访问；重新启用后，已配对客户端可再次访问这些保留的数据。
 - 不接受任意系统路径；下载和管理均使用共享项 UUID。文件名仅是单个名称，经过规范化、安全清理和同名自动编号。SAF 原文件禁止重命名/删除，只能取消共享。
 
 ## 手机接收文件导出
@@ -22,14 +22,15 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | `{success,port:12123}`，不返回文件名/地址等私有信息 |
+| GET | `/api/health` | `{success,port:12123,authRequired,authRevision}`，不返回文件名/地址等私有信息 |
 | GET | `/api/status` | 运行快照、state、mode、地址、空间、activeTasks、revision、任务恢复警告；启用配对时需授权 |
+| GET | `/api/devices` | `{success,enabled,devices:[{id,deviceName,address,port,lastSeen}]}`，启用配对时需授权；发现不可用时 `enabled:false` |
 | GET | `/api/files` | `{success,files:[...],revision,warning}` |
 | GET | `/api/files?revision=<上次revision>` | 未改变时 `{success:true,unchanged:true,revision}`，不重复探测全部 SAF |
 | GET | `/api/transfers` | `{success,tasks:[...],active}`；所有有访问授权的 LAN 客户端共享任务列表 |
 | GET | `/api/transfers/{uploadId}` | `{success,task}`，获取服务端确认偏移 |
 
-共享项有稳定 `id,displayName,size,mimeType,sourceType,addedTime,lastModified,available,canModify`（字段以实际 `SharedFile.json` 为准）。任务有 `uploadId,direction,peer,name,size,offset,inFlight,speed,state,error,updated,fingerprint,sha256`。`offset` 为确认字节；`inFlight` 为当前未确认分块字节（下载时为该响应已发送字节）；`speed` 为当前块/请求平均 B/s，结束置零。设备名由手机型号或客户端自报，不能当设备身份认证。
+共享项有稳定 `id,displayName,size,mimeType,sourceType,addedTime,lastModified,available,canModify`（`/api/files` 另返回 `pairedTransfer`）。任务有 `uploadId,direction,peer,name,size,offset,inFlight,speed,state,error,updated,fingerprint,sha256`。`offset` 为确认字节；`inFlight` 为当前未确认分块字节（下载时为该响应已发送字节）；`speed` 为当前块/请求平均 B/s，结束置零。设备名由手机型号或客户端自报，不能当设备身份认证。
 
 任务状态包括 WAITING、UPLOADING、PAUSED、FAILED、VERIFYING、COMMITTING、COMPLETED、CANCELLED；下载额外 DOWNLOADING。暂停、停止、刷新后的网页任务使用 paused/failed/needs-file，不自动成功。
 
@@ -60,4 +61,4 @@
 
 ## 常用状态码
 
-400 参数/协议错误；401 AUTH_REQUIRED/PAIRING_FAILED；403 来源、路径或权限禁止；404 记录不存在；405 方法不支持；409 状态冲突/文件忙/端口占用；410 文件失效；411 缺少 Content-Length；416 无效 Range；422 摘要不符；429 并发/任务数限制；500 磁盘或授权 IO 错误；507 NO_SPACE。保留至少 1MiB 可用空间保护；磁盘/文件系统仍可能在检查后耗尽，流异常不会生成完成共享项。
+400 参数/协议错误；401 AUTH_REQUIRED/AUTH_CHANGED/PAIRING_FAILED；403 来源、路径或权限禁止；404 记录不存在；405 方法不支持；409 状态冲突/文件忙/端口占用；410 文件失效；411 缺少 Content-Length；416 无效 Range；422 摘要不符；429 并发/任务数限制；500 磁盘或授权 IO 错误；507 NO_SPACE。保留至少 1MiB 可用空间保护；磁盘/文件系统仍可能在检查后耗尽，流异常不会生成完成共享项。

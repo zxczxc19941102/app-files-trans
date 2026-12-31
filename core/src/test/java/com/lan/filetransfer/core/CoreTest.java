@@ -30,6 +30,16 @@ public class CoreTest {
     @Test public void abandonedUploadNeverPublishes()throws Exception{try(SharedRepository.Upload task=repo.beginUpload("empty",0)){assertTrue(repo.list().isEmpty());}assertTrue(repo.list().isEmpty());assertEquals(0,Objects.requireNonNull(repo.root().listFiles()).length);}
     @Test public void emptyFileIsARealSuccessfulFile()throws Exception{SharedFile f=upload("empty.txt",new byte[0]);assertEquals(0,f.size);assertTrue(repo.receivedFile(f).isFile());assertFalse(f.location.endsWith(".part"));}
     @Test public void leasePreventsMutation()throws Exception{SharedFile f=upload("busy",new byte[]{1});try(SharedRepository.Lease ignored=repo.lease(f.id)){try{repo.delete(f.id);fail();}catch(ApiException e){assertEquals(409,e.status);}try{repo.unshare(f.id);fail();}catch(ApiException e){assertEquals(409,e.status);}}repo.delete(f.id);assertTrue(repo.list().isEmpty());}
+    @Test public void pairedUploadAndExplicitLocalDeleteHaveDifferentEffects()throws Exception{
+        SharedFile paired;try(SharedRepository.Upload task=repo.beginUpload("paired source.bin",3,id->{})){paired=task.receive(new ByteArrayInputStream(new byte[]{1,2,3}));}
+        assertTrue(paired.canModify());assertEquals(SharedFile.Source.RECEIVED,paired.source);assertTrue(paired.json(true).containsKey("sourceType"));
+        File received=repo.receivedFile(paired);assertTrue(received.isFile());assertEquals(1,repo.unshareIds(Collections.singleton(paired.id)));assertTrue(received.isFile());
+        SharedFile removable=upload("delete local.txt",new byte[]{9});File local=repo.receivedFile(removable);repo.delete(removable.id);assertFalse(local.exists());assertTrue(repo.list().isEmpty());
+    }
+    @Test public void unshareIdsChangesOnlyMatchingStableIdentities()throws Exception{
+        SharedFile first=upload("first",new byte[]{1}),second=upload("second",new byte[]{2});assertEquals(1,repo.unshareIds(Collections.singleton(first.id)));
+        assertEquals(Collections.singletonList(second.id),Arrays.asList(repo.list().get(0).id));assertTrue(repo.receivedFile(first).isFile());assertTrue(repo.receivedFile(second).isFile());
+    }
     @Test public void unshareDoesNotDeleteOriginal()throws Exception{SharedFile f=upload("preserve",new byte[]{1});File actual=repo.receivedFile(f);repo.unshare(f.id);assertTrue(actual.isFile());SharedFile newer=upload("preserve",new byte[]{2});assertEquals("preserve(1)",newer.displayName);}
     @Test public void corruptionRecoversLastValidBackup()throws Exception{SharedFile first=upload("first",new byte[]{1});upload("second",new byte[]{2});File metadata=new File(temp.getRoot(),"metadata");Files.write(new File(metadata,"shares.bin").toPath(),new byte[]{1,2});SharedRepository recovered=new SharedRepository(repo.root(),metadata);assertEquals(1,recovered.list().size());assertEquals(first.id,recovered.list().get(0).id);assertFalse(recovered.warning().isEmpty());}
     @Test public void corruptionWithoutBackupDoesNotSilentlyClear()throws Exception{upload("first",new byte[]{1});File state=new File(temp.getRoot(),"metadata/shares.bin");Files.write(state.toPath(),new byte[]{0});try{new SharedRepository(repo.root(),state.getParentFile());fail();}catch(IOException expected){assertTrue(state.exists());}}

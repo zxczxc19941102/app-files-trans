@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="#FFFFFF">
     <LinearLayout android:id="@+id/transfer_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical">
-        <LinearLayout android:id="@+id/header_panel" android:layout_width="match_parent" android:layout_height="470dp" android:orientation="vertical" android:gravity="center_horizontal" android:background="#169778" android:paddingBottom="4dp">
+        <LinearLayout android:id="@+id/header_panel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal" android:background="#169778" android:paddingBottom="4dp">
             <RelativeLayout android:layout_width="match_parent" android:layout_height="50dp">
-                <TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_centerHorizontal="true" android:text="传文件到电脑" android:textSize="20sp" android:textColor="#FFFFFF" android:gravity="center" />
+                <TextView android:id="@+id/header_title" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_centerHorizontal="true" android:text="传文件到电脑" android:textSize="20sp" android:textColor="#FFFFFF" android:gravity="center" />
                 <Button android:id="@+id/menu" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentEnd="true" android:text="⋮" android:textSize="30sp" android:textColor="#FFFFFF" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="更多菜单" />
             </RelativeLayout>
-            <LinearLayout android:id="@+id/qr_action_row" android:layout_width="match_parent" android:layout_height="325dp" android:gravity="center" android:orientation="vertical">
+            <LinearLayout android:id="@+id/qr_action_row" android:layout_width="match_parent" android:layout_height="200dp" android:gravity="center" android:orientation="horizontal">
                 <LinearLayout android:id="@+id/qr_card" android:layout_width="232dp" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:background="@drawable/qr_card" android:layout_marginTop="2dp">
                     <ImageView android:id="@+id/qr" android:layout_width="174dp" android:layout_height="174dp" android:contentDescription="当前局域网访问地址二维码" android:scaleType="fitCenter" />
                     <TextView android:id="@+id/address" android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center" android:singleLine="true" android:ellipsize="middle" android:text="启动后显示访问地址  ▣" android:textSize="12sp" android:textColor="#253E37" android:background="?android:attr/selectableItemBackground" android:contentDescription="点击复制完整访问地址" />
                 </LinearLayout>
-                <LinearLayout android:id="@+id/service_controls" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:padding="8dp">
+                <LinearLayout android:id="@+id/service_controls" android:layout_width="120dp" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:padding="8dp">
                     <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:text="服务已停止" android:textColor="#FFFFFF" android:textSize="12sp" android:maxLines="3" />
                     <Button android:id="@+id/start_stop" android:layout_width="wrap_content" android:layout_height="38dp" android:minHeight="0dp" android:minWidth="96dp" android:text="启动服务" android:textSize="12sp" android:textColor="#FFFFFF" android:backgroundTint="#137B64" />
                 </LinearLayout>
             </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:text="方式1：打开电脑浏览器，输入以上的地址即可互传" android:textSize="12sp" android:textColor="#E2F5EF" android:lineSpacingExtra="2dp" />
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:layout_marginTop="3dp" android:text="方式2：手机浏览器扫描二维码即可互传" android:textSize="12sp" android:textColor="#E2F5EF" />
-            <View android:id="@+id/drag_handle" android:layout_width="match_parent" android:layout_height="24dp" android:layout_marginTop="2dp" android:background="?android:attr/selectableItemBackground" android:contentDescription="向上或向下拖动调整共享文件列表高度" />
+            <TextView android:id="@+id/way1" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:text="方式1：打开电脑浏览器，输入以上的地址即可互传" android:textSize="12sp" android:textColor="#E2F5EF" android:lineSpacingExtra="2dp" />
+            <TextView android:id="@+id/way2" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:layout_marginTop="3dp" android:text="方式2：手机浏览器扫描二维码即可互传" android:textSize="12sp" android:textColor="#E2F5EF" />
+            <View android:id="@+id/drag_handle" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="0dp" android:background="?android:attr/selectableItemBackground" android:contentDescription="向上或向下拖动调整共享文件列表高度" />
         </LinearLayout>
         <LinearLayout android:id="@+id/file_panel" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:background="#FAFCFB">
             <LinearLayout android:layout_width="match_parent" android:layout_height="50dp" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:background="#FFFFFF">
@@ -45,9 +45,13 @@
     <ScrollView android:id="@+id/about_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:fillViewport="true">
         <TextView android:id="@+id/about_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="24dp" android:textColor="#283F36" android:textSize="16sp" android:lineSpacingExtra="7dp" />
     </ScrollView>
+    <ScrollView android:id="@+id/devices_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="#FFFFFF">
+        <TextView android:id="@+id/devices_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="24dp" android:textColor="#283F36" android:textSize="16sp" android:lineSpacingExtra="8dp" />
+    </ScrollView>
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#E6EEE9" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="62dp" android:orientation="horizontal" android:background="#FFFFFF">
         <TextView android:id="@+id/nav_transfer" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▱\n传电脑" android:textColor="#169778" android:textSize="15sp" android:background="?android:attr/selectableItemBackground" />
+        <TextView android:id="@+id/nav_devices" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="◉\n在线设备" android:textColor="#7E8883" android:textSize="15sp" android:background="?android:attr/selectableItemBackground" />
         <TextView android:id="@+id/nav_about" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="ⓘ\n关于我们" android:textColor="#7E8883" android:textSize="15sp" android:background="?android:attr/selectableItemBackground" />
     </LinearLayout>
 </LinearLayout>

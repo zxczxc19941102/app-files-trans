@@ -2,15 +2,21 @@
 const $ = id => document.getElementById(id);
 let files = [], loading = false, active = false, tasks = [], selected = new Set(), noticeTimer;
 const labels={waiting:'等待',uploading:'上传中',verifying:'校验中',done:'已完成',cancelled:'已取消',failed:'失败',paused:'已暂停','needs-file':'请选择原文件继续','cancel-pending':'等待取消确认'};
+let authorizationRevision=null,authorizationDisconnected=false,healthPending=false,devicesPending=false;
 let revision=null,lastFull=0,workers=0,peerName='手机';
 function bytes(value) { if (value < 0) return '大小未知'; if (value < 1024) return `${value} B`; const units=['KB','MB','GB','TB']; let n=value/1024,i=0; while(n>=1024&&i<3){n/=1024;i++;} return `${n.toFixed(1)} ${units[i]}`; }
 function notify(message, error=false) { const box=$('message'); box.textContent=message; box.classList.toggle('error',error); box.hidden=false; clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>box.hidden=true,error?9000:5000); }
-function connection(message,error=false) { $('connection').textContent=message; $('connection').classList.toggle('connection-error',error); }
+function connection(message,error=false) { if(authorizationDisconnected)message='手机访问授权已变更，当前网页会话已断开；请刷新后重新连接',error=true; $('connection').textContent=message; $('connection').classList.toggle('connection-error',error); }
 async function api(path, method='GET', data, timeout=20000) {
+  if(authorizationDisconnected&&path!=='/api/health')throw new Error('授权已变更，请刷新网页重新连接');
   const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),timeout);
   try {
-    const response=await fetch(path,{method,headers:method==='POST'?{'Content-Type':'application/json','X-Lan-Request':'1'}:{},body:data===undefined?undefined:JSON.stringify(data),signal:controller.signal,cache:'no-store'});
+    const headers=method==='POST'?{'Content-Type':'application/json','X-Lan-Request':'1'}:{};
+    if(authorizationRevision&&path!=='/api/health')headers['X-Lan-Auth-Revision']=authorizationRevision;
+    const response=await fetch(path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),signal:controller.signal,cache:'no-store'});
     let result; try{result=await response.json();}catch{throw new Error('手机返回了无效响应，请刷新后重试');}
+    if(result.code==='AUTH_CHANGED'){disconnectAuthorization();throw new Error('授权已变更，请刷新网页重新连接');}
+    if(authorizationDisconnected&&path!=='/api/health')throw new Error('授权已变更，请刷新网页重新连接');
     if(!response.ok||!result.success){const error=new Error(result.message||`请求失败 HTTP ${response.status}`);error.code=result.code;error.status=response.status;throw error;}
     return result;
   } catch(error) { if(error.name==='AbortError')throw new Error('请求超时，请检查手机服务与WiFi'); if(error instanceof TypeError)throw new Error('无法连接手机：服务可能已停止或网络已断开'); throw error; }
@@ -26,7 +32,7 @@ function render() {
   for(const file of visible) {
     const tr=document.createElement('tr'), name=document.createElement('td'), size=document.createElement('td'), ops=document.createElement('td');
     const line=document.createElement('label');line.className='file-name';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=selected.has(file.id);checkbox.disabled=!file.available;checkbox.setAttribute('aria-label',`选择 ${file.displayName}`);checkbox.addEventListener('change',()=>{checkbox.checked?selected.add(file.id):selected.delete(file.id);updateSelected();});
-    const title=document.createElement('span');title.textContent=file.displayName;title.title=file.displayName;line.append(checkbox,title);name.append(line);
+    const title=document.createElement('span');title.textContent=file.displayName;title.title=file.displayName;line.append(checkbox);if(file.pairedTransfer){const badge=document.createElement('span');badge.className='pair-tag';badge.textContent='\u914d\u5bf9';badge.title='\u901a\u8fc7\u914d\u5bf9\u6388\u6743\u63a5\u6536';line.append(badge);}line.append(title);name.append(line);
     const meta=document.createElement('div');meta.className='meta';meta.textContent=file.available?`${new Date(file.addedTime).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${file.sourceType==='SAF'?'手机共享':'接收文件'}`:'文件不可用，请在手机重新导入';if(!file.available)meta.classList.add('unavailable');name.append(meta);size.textContent=bytes(file.size);
     const controls=document.createElement('div');controls.className='row-actions';const download=action('下载',()=>downloadFile(file));download.disabled=!file.available;controls.append(download);
     if(file.canModify) {
@@ -40,18 +46,37 @@ function render() {
 }
 function updateSelected(){const available=visibleFiles().filter(f=>f.available);$('selected-count').textContent=selected.size;$('zip').disabled=selected.size===0;$('select-all').checked=available.length>0&&available.every(f=>selected.has(f.id));$('select-all').indeterminate=available.some(f=>selected.has(f.id))&&!$('select-all').checked;}
 async function refresh(user=false){
-  if(loading)return;loading=true;$('refresh').disabled=true;if(user)connection('正在刷新…');
-  try{const full=user||Date.now()-lastFull>30000;const response=await api('/api/files'+(!full&&revision!==null?'?revision='+revision:''));revision=response.revision;if(full)lastFull=Date.now();if(!response.unchanged)files=response.files;const valid=new Set(files.filter(f=>f.available).map(f=>f.id));selected=new Set([...selected].filter(id=>valid.has(id)));render();connection(response.warning||`● 已连接 ${peerName} · 每 3 秒同步`);if(response.warning)notify(response.warning,true);}
+  if(authorizationDisconnected||loading)return;loading=true;$('refresh').disabled=true;if(user)connection('正在刷新…');
+  try{const full=user||Date.now()-lastFull>30000;const response=await api('/api/files'+(!full&&revision!==null?'?revision='+revision:''));revision=response.revision;if(full)lastFull=Date.now();if(authorizationDisconnected)return;if(!response.unchanged)files=response.files;const valid=new Set(files.filter(f=>f.available).map(f=>f.id));selected=new Set([...selected].filter(id=>valid.has(id)));render();connection(response.warning||`● 已连接 ${peerName} · 每 3 秒同步`);if(response.warning)notify(response.warning,true);}
   catch(error){connection(error.message,true);if(user)notify(error.message,true);if(error.status===401){files=[];selected.clear();render();$('empty').textContent='授权已失效，请点配对授权重新配对';connection('授权已失效，请点配对授权重新配对',true);}}
   finally{loading=false;$('refresh').disabled=false;}
 }
+function disconnectAuthorization(){
+  if(authorizationDisconnected)return;authorizationDisconnected=true;files=[];selected.clear();render();renderDevices([],false);
+  for(const t of tasks){if(['waiting','uploading','verifying'].includes(t.state)){t.state='paused';t.speed=0;t.error='授权已变更，请刷新网页后再继续';t.xhr?.abort();updateTask(t);}}
+  persist();$('choose').disabled=true;$('pair').disabled=true;
+  connection('手机访问授权已变更，当前网页会话已断开；请刷新后重新连接',true);
+  notify('手机访问授权已变更，当前网页会话已断开',true);
+}
+async function watchAuthorization(){
+  if(authorizationDisconnected||healthPending)return;healthPending=true;
+  try{const health=await api('/api/health');if(authorizationRevision===null)authorizationRevision=health.authRevision;else if(authorizationRevision!==health.authRevision)disconnectAuthorization();}
+  catch(error){if(!authorizationDisconnected)connection(error.message,true);}finally{healthPending=false;}
+}
+function renderDevices(devices,enabled=true){
+  const list=$('devices-list'),empty=$('devices-empty');list.replaceChildren();$('device-count').textContent=enabled?String(devices.length):'0';empty.hidden=enabled&&devices.length>0;
+  if(!enabled){empty.textContent='\u5c40\u57df\u7f51\u53d1\u73b0\u6682\u4e0d\u53ef\u7528';return;}
+  empty.textContent=devices.length?'':'\u6682\u672a\u53d1\u73b0\u5176\u4ed6\u5df2\u542f\u7528\u672c\u5e94\u7528\u670d\u52a1\u7684\u8bbe\u5907\u003b\u0050\u0020\u9694\u79bb\u53ef\u80fd\u963b\u6b62\u53d1\u73b0';
+  for(const device of devices){const item=document.createElement('li'),name=document.createElement('strong'),address=document.createElement('span');name.textContent=device.deviceName||'Android\u8bbe\u5907';address.textContent=device.address||'';item.append(name,address);list.append(item);}
+}
+async function refreshDevices(){if(authorizationDisconnected||devicesPending)return;devicesPending=true;try{const result=await api('/api/devices','GET',undefined,5000);if(!authorizationDisconnected)renderDevices(result.devices||[],result.enabled);}catch(error){if(error.status===401)renderDevices([],false);}finally{devicesPending=false;}}
 function ask(title,body,initial,options={}) {
   return new Promise(resolve=>{const dialog=$('dialog');$('dialog-title').textContent=title;$('dialog-body').textContent=body;const input=$('dialog-input');input.hidden=initial===undefined;input.value=initial||'';input.inputMode=options.numeric?'numeric':'text';input.maxLength=options.maxLength??200;input.pattern=options.numeric?'[0-9]{4}':'';input.required=Boolean(options.numeric);input.autocomplete=options.numeric?'one-time-code':'off';dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'?(initial===undefined?true:input.value):null),{once:true});dialog.showModal();if(initial!==undefined){input.focus();input.select();}});
 }
 function nativeDownload(url){const link=document.createElement('a');link.href=url;link.download='';document.body.append(link);link.click();link.remove();}
 async function downloadFile(file){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
-  try{const response=await fetch(`/api/files/${file.id}/download`,{method:'HEAD',signal:controller.signal});if(!response.ok){let text='文件不可用，请刷新后重试';try{text=(await response.json()).message||text;}catch{}throw new Error(text);}nativeDownload(`/api/files/${file.id}/download`);notify('已交给浏览器下载，请在浏览器下载列表查看完成或失败状态');}
+  try{const response=await fetch(`/api/files/${file.id}/download`,{method:'HEAD',signal:controller.signal});if(!response.ok){let text='文件不可用，请刷新后重试';try{text=(await response.json()).message||text;}catch{}throw new Error(text);}if(authorizationDisconnected)throw new Error('授权已变更，请刷新网页重新连接');nativeDownload(`/api/files/${file.id}/download`);notify('已交给浏览器下载，请在浏览器下载列表查看完成或失败状态');}
   catch(e){throw new Error(e.name==='AbortError'?'下载准备超时，请检查手机连接':e instanceof TypeError?'无法连接手机，服务可能已停止':e.message);}
   finally{clearTimeout(timer);}
 }
@@ -85,9 +110,9 @@ async function fingerprint(file){const first=new Uint8Array(await file.slice(0,6
 function chunk(t,offset,blob){return new Promise((resolve,reject)=>{
  const xhr=new XMLHttpRequest();t.xhr=xhr;let last=0,time=performance.now(),idle;const watchdog=()=>{clearTimeout(idle);idle=setTimeout(()=>{t.error='30 秒无传输进展';xhr.abort();},30000);};
  const finish=(error,value)=>{clearTimeout(idle);t.xhr=null;error?reject(error):resolve(value);};
- xhr.open('POST',`/api/transfers/${t.id}/chunk?offset=${offset}`);xhr.setRequestHeader('X-Lan-Request','1');xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.responseType='json';
+ xhr.open('POST',`/api/transfers/${t.id}/chunk?offset=${offset}`);xhr.setRequestHeader('X-Lan-Request','1');if(authorizationRevision)xhr.setRequestHeader('X-Lan-Auth-Revision',authorizationRevision);xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.responseType='json';
  xhr.upload.onprogress=e=>{const now=performance.now();if(now-time>100){t.speed=(e.loaded-last)/((now-time)/1000);time=now;last=e.loaded;}t.loaded=offset+e.loaded;watchdog();updateTask(t);};
- xhr.onload=()=>{const r=xhr.response;if(xhr.status===200&&r?.success)finish(null,r.task);else{const e=new Error(r?.message||`HTTP ${xhr.status}`);e.status=xhr.status;e.code=r?.code;finish(e);}};
+ xhr.onload=()=>{const r=xhr.response;if(r?.code==='AUTH_CHANGED')disconnectAuthorization();if(xhr.status===200&&r?.success)finish(null,r.task);else{const e=new Error(r?.message||`HTTP ${xhr.status}`);e.status=xhr.status;e.code=r?.code;finish(e);}};
  xhr.onerror=()=>finish(new Error('网络中断或手机服务已停止，可重试续传'));xhr.onabort=()=>finish(new Error(t.error||'当前分块已中止'));watchdog();xhr.send(blob);
  });}
 async function run(t){
@@ -104,7 +129,7 @@ async function run(t){
  finally{t.speed=0;persist();updateTask(t);}
 }
 function pump(){
- while(workers<2){const t=tasks.find(t=>t.state==='waiting'&&t.file&&!t.running);if(!t)break;workers++;active=true;t.running=true;run(t).finally(()=>{t.running=false;workers--;active=workers>0;updateTotal();pump();});}
+ while(!authorizationDisconnected&&workers<2){const t=tasks.find(t=>t.state==='waiting'&&t.file&&!t.running);if(!t)break;workers++;active=true;t.running=true;run(t).finally(()=>{t.running=false;workers--;active=workers>0;updateTotal();pump();});}
  $('cancel-all').disabled=!tasks.some(t=>!['done','cancelled'].includes(t.state));
 }
 async function pauseTask(t){if(!['waiting','uploading'].includes(t.state))return;t.state='paused';t.speed=0;t.xhr?.abort();persist();updateTask(t);try{await settleAction(t,'pause');}catch(e){t.error=e.message;persist();updateTask(t);}}
@@ -112,10 +137,11 @@ async function settleAction(t,action){for(let i=0;i<8;i++){try{return await api(
 async function cancelTask(t){if(['done','cancelled'].includes(t.state))return;t.state='cancel-pending';t.xhr?.abort();t.speed=0;persist();updateTask(t);try{for(let n=0;t.running&&n<100;n++)await new Promise(r=>setTimeout(r,100));const result=await settleAction(t,'cancel');t.state=result?.task?.state==='COMPLETED'?'done':'cancelled';t.error='';}catch(e){t.error='取消尚未确认，重连后将继续取消：'+e.message;}persist();updateTask(t);}
 function retryTask(t){if(t.running)return;if(!t.file){t.state='needs-file';notify('请重新选择同一个原文件，将核对名称、大小、时间和首尾内容指纹后续传');$('file-input').click();updateTask(t);return;}t.state='waiting';t.error='';persist();updateTask(t);pump();}
 async function enqueue(list){
+ if(authorizationDisconnected)return;
  const batch=[...list];if(batch.length>500||tasks.length+batch.length>1000){notify('一次最多500项，任务中心最多1000项；可清除已结束记录后再添加',true);return;}
  $('choose').disabled=true;
  try{for(const file of batch){const fp=await fingerprint(file);let t=tasks.find(t=>t.fingerprint===fp&&t.name===file.name&&t.size===file.size&&!['done','cancelled'].includes(t.state));if(t){if(t.running||t.state==='cancel-pending')continue;t.file=file;t.state='waiting';t.error='';updateTask(t);}else{t={id:uuid(),name:file.name,size:file.size,lastModified:file.lastModified,fingerprint:fp,file,state:'waiting',loaded:0,speed:0,error:''};tasks.push(t);taskView(t);}}$('transfer-panel').hidden=false;persist();pump();}
- catch(e){notify('无法读取所选文件：'+e.message,true);}finally{$('choose').disabled=false;$('file-input').value='';}
+ catch(e){notify('无法读取所选文件：'+e.message,true);}finally{$('choose').disabled=authorizationDisconnected;$('file-input').value='';}
 }
 async function reconcileTasks(){
  try{const status=await api('/api/status');peerName=status.deviceName||'手机';const response=await api('/api/transfers');const remote=new Map(response.tasks.map(t=>[t.uploadId,t]));for(const t of tasks){if(t.running)continue;if(t.state==='cancel-pending'){await cancelTask(t);continue;}const r=remote.get(t.id);if(r){t.loaded=r.offset;if(r.state==='COMPLETED')t.state='done';else if(r.state==='CANCELLED')t.state='cancelled';else if(!t.file)t.state='needs-file';}updateTask(t);}persist();}
@@ -136,4 +162,4 @@ window.addEventListener('offline',()=>{for(const t of tasks)if(t.state==='upload
 window.addEventListener('online',()=>{refresh(true);reconcileTasks();});
 try{const saved=JSON.parse(localStorage.getItem(TASK_KEY)||'[]');if(!Array.isArray(saved)||saved.length>1000)throw new Error('任务格式错误');tasks=saved.filter(t=>typeof t.name==='string'&&Number.isSafeInteger(t.size)&&t.size>=0&&/^[0-9a-f-]{36}$/.test(t.id)&&typeof t.fingerprint==='string').map(t=>({...t,file:null,speed:0,state:['done','cancelled','cancel-pending'].includes(t.state)?t.state:'needs-file'}));tasks.forEach(taskView);$('transfer-panel').hidden=!tasks.length;}
 catch{notify('任务缓存损坏，未自动覆盖原记录；请重新选择文件',true);}
-refresh();reconcileTasks();setInterval(()=>{if(!document.hidden){refresh();reconcileTasks();}},3000);
+watchAuthorization().then(()=>{refresh();reconcileTasks();refreshDevices();});setInterval(()=>{if(!document.hidden){watchAuthorization();refreshDevices();}},1000);setInterval(()=>{if(!document.hidden&&!authorizationDisconnected){refresh();reconcileTasks();}},3000);

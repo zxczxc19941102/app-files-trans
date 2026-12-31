@@ -18,37 +18,73 @@ public final class AppState implements TransferServer.Access {
     private static AppState instance;
     private final Context context;
     private final SharedRepository repository;
+    private final PairingProvenance pairingProvenance;
     private final TransferManager transfers;
     private final AccessControl authorization=new AccessControl();
+    private volatile LanDeviceDiscovery discovery;
+    private String configuredPairingCode="";
     private final ExecutorService exportExecutor=Executors.newSingleThreadExecutor();
     private final Set<String> exporting=ConcurrentHashMap.newKeySet();
     private final Map<String,CachedAvailability> availabilityCache=new HashMap<>();
     private static final class CachedAvailability {final long time=System.currentTimeMillis();final boolean available;CachedAvailability(boolean value){available=value;}}
     @Override public void activityChanged(){TransferService.activityChanged();}
     @Override public void fileReceived(SharedFile file){if(file!=null&&file.canModify())queueExport(file.id,false);}
+    @Override public synchronized void fileReceived(SharedFile file,boolean pairedTransfer)throws IOException{
+        if(file==null||!file.canModify())return;
+        queueExport(file.id,false);
+    }
+    @Override public void markPairedFile(String id)throws IOException{pairingProvenance.mark(id);}
+    @Override public boolean pairedTransfer(SharedFile file){return file!=null&&pairingProvenance.contains(file.id);}
     public void autoExportPendingReceived(){for(SharedFile file:repository.list())if(file.canModify())queueExport(file.id,false);}
     public void exportReceived(String id,boolean force){queueExport(id,force);}
     private void queueExport(String id,boolean force){android.content.SharedPreferences prefs=TransferService.settings(context);if(Build.VERSION.SDK_INT<Build.VERSION_CODES.Q){recordExportNotice("已接收文件“"+id+"”；此系统版本请使用系统分享",false);return;}if(!force&&prefs.getBoolean("auto_exported_"+id,false))return;if(!exporting.add(id))return;exportExecutor.execute(()->{try{ReceivedFileExporter.export(context.getContentResolver(),repository,id);prefs.edit().putBoolean("auto_exported_"+id,true).commit();SharedFile file=repository.get(id);recordExportNotice("已自动导出“"+file.displayName+"”到 Download/文件传输助手，可在 MT 管理器查看",true);}catch(IOException|RuntimeException e){recordExportNotice("文件自动导出失败："+(e.getMessage()==null?"存储不可用":e.getMessage())+"；点击文件可重试",false);}finally{exporting.remove(id);}});}
     private void recordExportNotice(String message,boolean success){TransferService.settings(context).edit().putString("auto_export_notice",message).putBoolean("auto_export_notice_success",success).putLong("auto_export_notice_time",System.currentTimeMillis()).apply();}
     @Override public TransferManager transfers(){return transfers;}
     @Override public AccessControl authorization(){return authorization;}
-    public void configureAuthorization(String token){authorization.configure(token);}
+    @Override public List<Map<String,Object>> devices(){LanDeviceDiscovery current=discovery;return current==null?Collections.emptyList():current.devices();}
+    @Override public boolean discoveryRunning(){LanDeviceDiscovery current=discovery;return current!=null&&current.isRunning();}
+    public void setDiscovery(LanDeviceDiscovery current){discovery=current;}
+
+    /** Keep protected shares on disk and only expose them while authorization is enabled. */
+    public synchronized int changeAuthorization(String token)throws IOException {
+        String next=token==null?"":token;
+        if(!next.isEmpty()&&!AccessControl.isPairingCode(next))throw new IOException("请输入完整的4位数字");
+        if(configuredPairingCode.equals(next))return 0;
+        try {
+            transfers.pausePairedUploads();
+            String generation=UUID.randomUUID().toString();
+            if(!TransferService.settings(context).edit().putString("pairing_token",next).putString("pairing_revision",generation).commit())throw new IOException("无法保存配对设置，请重试");
+            authorization.configure(next,generation);configuredPairingCode=next;
+            if(!next.isEmpty())return 0;
+            int hidden=0;for(SharedFile file:repository.list())if(pairedTransfer(file))hidden++;return hidden;
+        }finally{transfers.finishPairingTransition();}
+    }
+    public List<SharedFile> visibleFiles(){
+        List<SharedFile> files=repository.list();
+        if(authorization.enabled())return files;
+        List<SharedFile> visible=new ArrayList<>();for(SharedFile file:files)if(!pairedTransfer(file))visible.add(file);return visible;
+    }
 
     private AppState(Context context) throws IOException {
         this.context=context.getApplicationContext();
         File external=this.context.getExternalFilesDir(null);
         if(external==null)external=this.context.getFilesDir();
-        repository=new SharedRepository(new File(external,"Received"),new File(this.context.getFilesDir(),"metadata"));
-        transfers=new TransferManager(repository,new File(this.context.getFilesDir(),"transfers"));
+        File metadata=new File(this.context.getFilesDir(),"metadata");
+        repository=new SharedRepository(new File(external,"Received"),metadata);
+        pairingProvenance=new PairingProvenance(metadata);
+        transfers=new TransferManager(repository,new File(this.context.getFilesDir(),"transfers"),pairingProvenance::mark);
         android.content.SharedPreferences settings = TransferService.settings(this.context);
         String pairingCode = settings.getString("pairing_token", "");
+        String pairingRevision=settings.getString("pairing_revision",UUID.randomUUID().toString());
         if (!pairingCode.isEmpty() && !AccessControl.isPairingCode(pairingCode)) {
             pairingCode = AccessControl.newPairingCode();
-            if (!settings.edit().putString("pairing_token", pairingCode).commit()) {
+            pairingRevision=UUID.randomUUID().toString();
+            if (!settings.edit().putString("pairing_token", pairingCode).putString("pairing_revision",pairingRevision).commit()) {
                 throw new IOException("旧版授权码迁移失败，请重新打开应用");
             }
         }
-        authorization.configure(pairingCode);
+        if(!settings.contains("pairing_revision")){pairingRevision=UUID.randomUUID().toString();if(!settings.edit().putString("pairing_revision",pairingRevision).commit())throw new IOException("Unable to persist pairing revision");}
+        authorization.configure(pairingCode,pairingRevision);configuredPairingCode=pairingCode;
     }
     public static synchronized AppState get(Context context)throws IOException {
         if(instance==null)instance=new AppState(context);return instance;
@@ -59,7 +95,7 @@ public final class AppState implements TransferServer.Access {
     }
     @Override public InputStream open(SharedFile f)throws IOException {
         try {
-            if(f.source==SharedFile.Source.RECEIVED)return new FileInputStream(repository.receivedFile(f));
+            if(f.canModify())return new FileInputStream(repository.receivedFile(f));
             InputStream in=context.getContentResolver().openInputStream(safUri(f));if(in==null)throw new FileNotFoundException("文件不可用");return in;
         }catch(SecurityException e){throw new FileNotFoundException("SAF读取授权已撤销，请重新导入");}
     }
@@ -73,7 +109,7 @@ public final class AppState implements TransferServer.Access {
         return TransferServer.Access.super.openAt(file,offset);
     }
     @Override public long length(SharedFile f)throws IOException {
-        if(f.source==SharedFile.Source.RECEIVED)return repository.receivedFile(f).length();
+        if(f.canModify())return repository.receivedFile(f).length();
         try {
             try(ParcelFileDescriptor fd=context.getContentResolver().openFileDescriptor(safUri(f),"r")){if(fd!=null&&fd.getStatSize()>=0)return fd.getStatSize();}catch(IOException ignored){/* Some providers expose streams but not seekable descriptors. */}
             try(Cursor cursor=context.getContentResolver().query(safUri(f),new String[]{OpenableColumns.SIZE},null,null,null)){if(cursor!=null&&cursor.moveToFirst()&&!cursor.isNull(0))return cursor.getLong(0);}
@@ -82,20 +118,20 @@ public final class AppState implements TransferServer.Access {
     }
 
     @Override public boolean available(SharedFile f) {
-        if(f.source==SharedFile.Source.RECEIVED)return probe(f);
+        if(f.canModify())return probe(f);
         synchronized(availabilityCache){CachedAvailability c=availabilityCache.get(f.id);if(c!=null&&System.currentTimeMillis()-c.time<30000)return c.available;}
         boolean result=probe(f);synchronized(availabilityCache){if(availabilityCache.size()>10000)availabilityCache.clear();availabilityCache.put(f.id,new CachedAvailability(result));}return result;
     }
     private boolean probe(SharedFile f) {
         try {
-            if(f.source==SharedFile.Source.RECEIVED){File file=repository.receivedFile(f);return file.isFile()&&file.canRead();}
+            if(f.canModify()){File file=repository.receivedFile(f);return file.isFile()&&file.canRead();}
             try(InputStream stream=context.getContentResolver().openInputStream(safUri(f))){return stream!=null;}
         }catch(IOException|RuntimeException e){return false;}
     }
     @Override public InputStream asset(String name)throws IOException{return context.getAssets().open(name);}
     @Override public Map<String,Object> status(){
         List<String> addresses=new ArrayList<>();for(NetworkAddresses.Address a:TransferService.snapshot.addresses)addresses.add(a.url());
-        return TransferServer.map("running",TransferService.running,"addresses",addresses,"freeBytes",repository.root().getUsableSpace(),"sharedCount",repository.list().size(),"serviceState",TransferService.snapshot.state.name(),"message",TransferService.snapshot.message,"activeTasks",transfers.active(),"taskWarning",transfers.warning(),"mode",TransferService.continuous(context)?"continuous":"smart","deviceName",android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL);
+        return TransferServer.map("running",TransferService.running,"addresses",addresses,"freeBytes",repository.root().getUsableSpace(),"sharedCount",repository.list().size(),"serviceState",TransferService.snapshot.state.name(),"message",TransferService.snapshot.message,"activeTasks",transfers.active(),"taskWarning",transfers.warning(),"onlineDevicesEnabled",discovery!=null,"mode",TransferService.continuous(context)?"continuous":"smart","deviceName",android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL);
     }
     public SharedFile importDocument(Uri uri,int flags)throws IOException {
         if(!"content".equals(uri.getScheme()))throw new IOException("只能导入系统文档选择器返回的content URI");

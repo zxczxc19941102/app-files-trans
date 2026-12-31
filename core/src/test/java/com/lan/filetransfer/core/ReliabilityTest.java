@@ -90,7 +90,20 @@ public class ReliabilityTest {
         for(int i=0;i<4;i++)expect("PAIRING_FAILED",()->auth.pair("0000","192.0.2.10"));
         expect("PAIRING_RATE_LIMIT",()->auth.pair("0000","192.0.2.10"));expect("PAIRING_RATE_LIMIT",()->auth.pair("0420","192.0.2.10"));
         String other=auth.pair("0420","192.0.2.11");assertTrue(auth.allowed(null,other));now.addAndGet(60_001);assertTrue(auth.allowed(null,auth.pair("0420","192.0.2.10")));
-    }    @Test public void sessionExpiresWithoutLeakingAnyCredentials()throws Exception{
+    }    @Test public void pairedUploadCompletionPersistsOriginAndRunsMarker()throws Exception{
+        List<String> marked=new ArrayList<>();manager=new TransferManager(repo,tasks,marked::add);String id=SharedFile.newId();
+        manager.create(TransferServer.map("uploadId",id,"name","paired.bin","size",3,"fingerprint","sample","_pairedTransfer",true,"deviceName","realme"));
+        assertTrue((Boolean)manager.get(id).get("pairedTransfer"));manager.append(id,0,3,new ByteArrayInputStream(new byte[]{4,5,6}));
+        manager.action(id,"complete",Collections.emptyMap());assertEquals(Collections.singletonList(id),marked);assertEquals(id,repo.list().get(0).id);
+    }
+    @Test public void pairingTransitionPausesExistingWorkAndBlocksNewPairedUploads()throws Exception{
+        String paired=SharedFile.newId();manager.create(TransferServer.map("uploadId",paired,"name","partial.bin","size",4,"fingerprint","sample","_pairedTransfer",true));
+        manager.append(paired,0,2,new ByteArrayInputStream(new byte[]{1,2}));assertEquals(0,manager.pausePairedUploads());assertEquals("PAUSED",manager.get(paired).get("state"));
+        String rejected=SharedFile.newId();expect("PAIRING_TRANSITION",()->manager.create(TransferServer.map("uploadId",rejected,"name","blocked.bin","size",0,"fingerprint","x","_pairedTransfer",true)));
+        assertFalse(manager.reserveLegacyUpload(true));manager.finishPairingTransition();assertTrue(manager.reserveLegacyUpload(true));manager.releaseLegacyUpload(true);
+        String unpaired=SharedFile.newId();manager.create(TransferServer.map("uploadId",unpaired,"name","allowed.bin","size",0,"fingerprint","x"));assertFalse((Boolean)manager.get(unpaired).get("pairedTransfer"));
+    }
+    @Test public void sessionExpiresWithoutLeakingAnyCredentials()throws Exception{
         java.util.concurrent.atomic.AtomicLong now=new java.util.concurrent.atomic.AtomicLong(1);AccessControl auth=new AccessControl(now::get);String token="1700";auth.configure(token);String cookie=auth.pair(token,"192.0.2.2");assertTrue(auth.allowed(null,cookie));now.addAndGet(12L*60*60*1000+1);assertFalse(auth.allowed(null,cookie));
     }
 
@@ -99,5 +112,20 @@ public class ReliabilityTest {
         Path blocked=new File(tasks,id+".new").toPath();Files.createDirectory(blocked);manager=new TransferManager(repo,tasks);assertEquals("COMMITTING",manager.get(id).get("state"));assertEquals(1,repo.list().size());expect("COMMIT_IN_PROGRESS",()->manager.action(id,"cancel",Collections.emptyMap()));
         Files.delete(blocked);assertEquals("COMPLETED",manager.action(id,"complete",Collections.emptyMap()).get("state"));assertEquals(1,repo.list().size());
     }
+
+    @Test public void pairedUploadOriginPersistsAcrossTaskManagerRestart()throws Exception{
+        String id=SharedFile.newId();manager.create(TransferServer.map("uploadId",id,"name","paired.bin","size",3,"fingerprint","sample","_pairedTransfer",true));manager.append(id,0,3,new ByteArrayInputStream(new byte[]{3,4,5}));
+        List<String> marked=new ArrayList<>();manager=new TransferManager(repo,tasks,marked::add);assertTrue((Boolean)manager.get(id).get("pairedTransfer"));manager.action(id,"complete",Collections.emptyMap());
+        assertEquals(Collections.singletonList(id),marked);assertEquals(SharedFile.Source.RECEIVED,repo.get(id).source);
+    }
+    @Test public void pairingTransitionPausesExistingPairedAndLetsOrdinaryUploadsContinue()throws Exception{
+        String paired=SharedFile.newId();manager.create(TransferServer.map("uploadId",paired,"name","partial.bin","size",4,"fingerprint","sample","_pairedTransfer",true));
+        manager.append(paired,0,2,new ByteArrayInputStream(new byte[]{1,2}));assertEquals(0,manager.pausePairedUploads());assertEquals("PAUSED",manager.get(paired).get("state"));
+        String ordinary=SharedFile.newId();Map<String,Object> created=manager.create(TransferServer.map("uploadId",ordinary,"name","ordinary.bin","size",1,"fingerprint","sample"));assertEquals("WAITING",created.get("state"));manager.finishPairingTransition();
+    }
+    @Test public void pairingRevisionChangesOnlyWhenPolicyChanges(){AccessControl auth=new AccessControl();String initial=auth.revision();auth.configure("");assertEquals(initial,auth.revision());auth.configure("1234");assertNotEquals(initial,auth.revision());String active=auth.revision();auth.configure("1234");assertEquals(active,auth.revision());auth.configure("");assertNotEquals(active,auth.revision());}
+    @Test public void udpDiscoveryAcceptsValidPeerAndExpiresStalePeers(){long[] now={1000};LanDeviceDiscovery.Registry registry=new LanDeviceDiscovery.Registry("00000000-0000-0000-0000-000000000001",()->now[0]);String encoded=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("realme RMX8899".getBytes(StandardCharsets.UTF_8));byte[] packet=("LFT1\t00000000-0000-0000-0000-000000000002\t12123\t"+encoded).getBytes(StandardCharsets.UTF_8);
+        assertTrue(registry.accept(packet,packet.length,"192.168.10.20"));assertEquals("realme RMX8899",registry.snapshot().get(0).deviceName);assertFalse(registry.accept(packet,packet.length,"127.0.0.1"));byte[] oversize=new byte[513];assertFalse(registry.accept(oversize,oversize.length,"192.168.10.20"));now[0]+=LanDeviceDiscovery.PEER_TTL_MS+1;assertTrue(registry.snapshot().isEmpty());}
+    @Test public void udpDiscoveryRejectsMalformedPacketAndSelfAnnouncement(){LanDeviceDiscovery.Registry registry=new LanDeviceDiscovery.Registry("00000000-0000-0000-0000-000000000001",()->500L);byte[] own="LFT1\t00000000-0000-0000-0000-000000000001\t12123\tYW5kcm9pZA".getBytes(StandardCharsets.UTF_8);assertFalse(registry.accept(own,own.length,"192.168.10.9"));byte[] malformed="LFT1\tbad\t9\t!".getBytes(StandardCharsets.UTF_8);assertFalse(registry.accept(malformed,malformed.length,"192.168.10.9"));}
 
 }

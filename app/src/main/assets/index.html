@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>文件传输助手 · 电脑互传</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
 <body><main class="columns">
 <section class="upload-pane" aria-labelledby="upload-title"><h1 id="upload-title">电脑互传</h1>
@@ -9,6 +9,7 @@
 <p class="safety">手机与电脑需处于同一局域网。<br>HTTP 仅适合可信局域网，请勿暴露到公网。</p></div></section>
 <section class="files-pane" aria-labelledby="files-title"><h1 id="files-title">手机文件列表</h1>
 <div class="toolbar"><button id="pair">配对授权</button><input id="search" type="search" placeholder="搜索共享文件" aria-label="搜索共享文件"><select id="sort" aria-label="排序"><option value="time">添加时间 ↓</option><option value="name">名称 A–Z</option><option value="size">大小 ↓</option></select><button id="refresh">刷新</button><button id="zip">ZIP 下载 <span id="selected-count">0</span></button></div>
+<section id="online-devices" class="online-devices" aria-label="在线设备"><div class="online-heading"><strong>在线设备</strong><span id="device-count">0</span><small>每秒检测</small></div><ul id="devices-list" class="devices-list"></ul><p id="devices-empty">暂未发现其他开启了本应用并连接局域网的设备</p></section>
 <div class="table-scroll"><table><colgroup><col class="name-col"><col class="size-col"><col class="actions-col"></colgroup><thead><tr><th><label><input id="select-all" type="checkbox" aria-label="全选当前可见文件"> 文件名</label></th><th>大小</th><th>操作</th></tr></thead><tbody id="file-list"></tbody></table><p id="empty" class="empty" hidden>手机共享列表为空，点击手机端“＋”导入，或从左侧上传。</p></div>
 <div class="list-footer"><span id="connection" role="status">正在连接手机…</span><span id="file-count"></span></div></section>
 </main><div id="message" class="message" role="status" aria-live="polite" hidden></div>

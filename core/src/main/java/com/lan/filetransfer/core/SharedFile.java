@@ -19,7 +19,8 @@ public final class SharedFile {
     public Map<String,Object> json(boolean available) {
         Map<String,Object> m = new LinkedHashMap<>();
         m.put("id", id); m.put("displayName", displayName); m.put("size", size); m.put("mimeType", mimeType);
-        m.put("sourceType", source.name()); m.put("addedTime", addedTime); m.put("lastModified", lastModified);
+        m.put("sourceType", source.name());
+        m.put("addedTime", addedTime); m.put("lastModified", lastModified);
         m.put("available", available); m.put("canModify", canModify()); return m;
     }
 }

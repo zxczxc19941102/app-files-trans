@@ -9,21 +9,45 @@ import java.util.concurrent.Semaphore;
 
 /** Durable chunk uploads. Acknowledged offsets are fsynced; incomplete chunks are rolled back. */
 public final class TransferManager {
+    public interface PairedMarker { void mark(String sharedId) throws IOException; }
+    private final PairedMarker pairedMarker;
     public static final long TTL=7L*24*60*60*1000, CHUNK_LIMIT=4L*1024*1024;
     private final File directory;
     private final SharedRepository repository;
     private final Map<String,Task> tasks=new LinkedHashMap<>();
     private final Semaphore slots=new Semaphore(2);
     private String warning="";
+    private int pairedLegacyUploads;
+    private boolean pairingTransition;
     public synchronized String warning(){return warning;}
+    public synchronized void finishPairingTransition(){pairingTransition=false;}
+    /** Pauses resumable paired uploads before a pairing policy change; busy in-flight tasks abort the transition. */
+    public synchronized int pausePairedUploads() throws IOException {
+        if(pairedLegacyUploads>0)throw new ApiException(409,"PAIRED_UPLOAD_BUSY","Paired uploads are active; retry after they finish");
+        for (Task task : tasks.values()) {
+            if (task.pairedTransfer && !terminal(task) && busy.contains(task.id))
+                throw new ApiException(409, "PAIRED_UPLOAD_BUSY", "A paired upload is active; retry the pairing change after it settles");
+        }
+        pairingTransition = true;
+        int paused = 0;
+        for (Task task : tasks.values()) {
+            if (task.pairedTransfer && !terminal(task) && !task.state.equals("PAUSED") && !task.state.equals("COMMITTING") && task.direction.equals("UPLOAD")) {
+                task.state = "PAUSED"; task.error = "Pairing authorization changed; resume after reconnecting";
+                task.updated = System.currentTimeMillis(); save(task); paused++;
+            }
+        }
+        return paused;
+    }
     private final Set<String> busy=new HashSet<>();
     private static final class Task {
         String direction="UPLOAD",peer="浏览器",id,name,fingerprint,state="WAITING",error="",destination="",sha256="";
         long size,offset,inFlight,speed,updated=System.currentTimeMillis();
-        Map<String,Object> json(){return TransferServer.map("uploadId",id,"direction",direction,"peer",peer,"speed",speed,"inFlight",inFlight,"name",name,"size",size,"offset",offset,"state",state,"error",error,"updated",updated,"fingerprint",fingerprint,"destination",destination,"sha256",sha256);}
+        boolean pairedTransfer;
+        Map<String,Object> json(){return TransferServer.map("uploadId",id,"direction",direction,"peer",peer,"speed",speed,"inFlight",inFlight,"name",name,"size",size,"offset",offset,"state",state,"error",error,"updated",updated,"fingerprint",fingerprint,"destination",destination,"sha256",sha256,"pairedTransfer",pairedTransfer);}
     }
-    public TransferManager(SharedRepository repository,File directory)throws IOException {
-        this.repository=repository;this.directory=directory.getCanonicalFile();
+    public TransferManager(SharedRepository repository,File directory)throws IOException { this(repository,directory,id->{}); }
+    public TransferManager(SharedRepository repository,File directory,PairedMarker pairedMarker)throws IOException {
+        this.repository=repository;this.directory=directory.getCanonicalFile();this.pairedMarker=pairedMarker;
         if(!this.directory.isDirectory()&&!this.directory.mkdirs())throw new IOException("无法创建任务目录");
         File[] files=this.directory.listFiles((d,n)->n.endsWith(".json"));if(files==null)throw new IOException("无法读取任务目录");
         for(File f:files){
@@ -33,7 +57,7 @@ public final class TransferManager {
                 Task t=new Task();t.id=text(j,"uploadId");validId(t.id);if(!f.getName().equals(t.id+".json"))throw new IOException("任务ID不匹配");
                 t.name=FileNames.clean(text(j,"name"));t.fingerprint=text(j,"fingerprint");t.size=number(j,"size");t.offset=number(j,"offset");t.updated=number(j,"updated");
                 t.direction=j.get("direction") instanceof String?(String)j.get("direction"):"UPLOAD";t.peer=j.get("peer") instanceof String?(String)j.get("peer"):"浏览器";
-                t.state=text(j,"state");t.destination=text(j,"destination");t.sha256=text(j,"sha256");
+                t.state=text(j,"state");t.destination=text(j,"destination");t.sha256=text(j,"sha256");t.pairedTransfer=Boolean.TRUE.equals(j.get("pairedTransfer"));
                 if(t.offset>t.size)throw new IOException("任务偏移错误");tasks.put(t.id,t);
                 if(t.direction.equals("DOWNLOAD")){if(!terminal(t)){t.state="FAILED";t.error="下载中断，请在浏览器使用Range继续";save(t);}}
                 else if(t.state.equals("COMMITTING")){finishPublish(t);}
@@ -63,23 +87,26 @@ public final class TransferManager {
     private Task task(String id)throws ApiException {validId(id);Task t=tasks.get(id);if(t==null)throw new ApiException(404,"TASK_NOT_FOUND","任务不存在或已过期");return t;}
     public synchronized Map<String,Object> create(Map<String,Object> body)throws IOException {
         String id=text(body,"uploadId");validId(id);String name=FileNames.clean(text(body,"name"));long size=number(body,"size");String fingerprint=text(body,"fingerprint");
+        boolean paired=Boolean.TRUE.equals(body.get("_pairedTransfer"));if(paired&&pairingTransition)throw new ApiException(409,"PAIRING_TRANSITION","Pairing policy is changing; retry the upload shortly");
         if(fingerprint.length()>256)throw new ApiException(400,"INVALID_PARAMETER","文件指纹过长");
         Task existing=tasks.get(id);if(existing!=null){if(!existing.name.equals(name)||existing.size!=size||!existing.fingerprint.equals(fingerprint))throw new ApiException(409,"UPLOAD_ID_CONFLICT","任务ID与文件不匹配");return existing.json();}
         if(new File(directory,id+".json").exists())throw new ApiException(409,"TASK_CORRUPTED","该任务元数据损坏，原记录已保留，请使用新任务ID");
         cleanup(System.currentTimeMillis());if(tasks.size()>=2000)throw new ApiException(429,"TASK_LIMIT","任务过多，请稍后重试");
         if(size>repository.root().getUsableSpace()-1048576)throw new ApiException(507,"NO_SPACE","手机空间不足");
-        Task t=new Task();t.id=id;t.name=name;t.size=size;t.fingerprint=fingerprint;t.peer=safePeer(body.get("deviceName"));
+        Task t=new Task();t.id=id;t.name=name;t.size=size;t.fingerprint=fingerprint;t.peer=safePeer(body.get("deviceName"));t.pairedTransfer=paired;
         if(!part(t).createNewFile())throw new ApiException(409,"ORPHAN_PART","存在孤立临时文件，请使用新任务ID");
         try{save(t);tasks.put(id,t);}catch(IOException e){Files.deleteIfExists(part(t).toPath());throw e;}return t.json();
     }
     public synchronized Map<String,Object> get(String id)throws ApiException {return task(id).json();}
     public synchronized List<Map<String,Object>> list(){List<Map<String,Object>> out=new ArrayList<>();for(Task t:tasks.values())out.add(t.json());return out;}
     public synchronized int active(){return busy.size();}
-    public boolean reserveLegacyUpload(){return slots.tryAcquire();}
-    public void releaseLegacyUpload(){slots.release();}
+    public synchronized boolean reserveLegacyUpload(boolean paired){if(paired&&pairingTransition)return false;if(!slots.tryAcquire())return false;if(paired)pairedLegacyUploads++;return true;}
+    public synchronized boolean reserveLegacyUpload(){return reserveLegacyUpload(false);}
+    public synchronized void releaseLegacyUpload(boolean paired){if(paired&&pairedLegacyUploads>0)pairedLegacyUploads--;slots.release();}
+    public synchronized void releaseLegacyUpload(){releaseLegacyUpload(false);}
     public Map<String,Object> append(String id,long offset,long length,InputStream in)throws IOException {
         Task t;
-        synchronized(this){t=task(id);if(!t.direction.equals("UPLOAD"))throw new ApiException(409,"NOT_UPLOAD","不是上传任务");if(terminal(t)||t.state.equals("COMMITTING"))throw new ApiException(409,"TASK_CLOSED","任务已结束");if(offset!=t.offset)throw new ApiException(409,"OFFSET_MISMATCH","偏移不一致，请查询已确认偏移");if(length<=0||length>CHUNK_LIMIT||length>t.size-t.offset)throw new ApiException(400,"INVALID_CHUNK","分块长度无效（最大4MiB）");if(busy.contains(id)||!slots.tryAcquire())throw new ApiException(429,"UPLOAD_BUSY","最多同时处理两个文件，请稍后重试");busy.add(id);t.state="UPLOADING";t.error="";}
+        synchronized(this){t=task(id);if(t.pairedTransfer&&pairingTransition)throw new ApiException(409,"PAIRING_TRANSITION","授权正在切换，请重新连接");if(!t.direction.equals("UPLOAD"))throw new ApiException(409,"NOT_UPLOAD","不是上传任务");if(terminal(t)||t.state.equals("COMMITTING"))throw new ApiException(409,"TASK_CLOSED","任务已结束");if(offset!=t.offset)throw new ApiException(409,"OFFSET_MISMATCH","偏移不一致，请查询已确认偏移");if(length<=0||length>CHUNK_LIMIT||length>t.size-t.offset)throw new ApiException(400,"INVALID_CHUNK","分块长度无效（最大4MiB）");if(busy.contains(id)||!slots.tryAcquire())throw new ApiException(429,"UPLOAD_BUSY","最多同时处理两个文件，请稍后重试");busy.add(id);t.state="UPLOADING";t.error="";}
         long old=offset,start=System.nanoTime(),read=0;
         try(RandomAccessFile out=new RandomAccessFile(part(t),"rw")){
             if(length>repository.root().getUsableSpace()-262144)throw new ApiException(507,"NO_SPACE","手机存储空间不足");
@@ -96,7 +123,7 @@ public final class TransferManager {
     public Map<String,Object> action(String id,String action,Map<String,Object> body)throws IOException {
         Task t;
         synchronized(this){
-            t=task(id);if(!t.direction.equals("UPLOAD"))throw new ApiException(409,"NOT_UPLOAD","下载请在浏览器操作");if(busy.contains(id))throw new ApiException(409,"TASK_BUSY","当前分块或校验正在进行，请稍后重试");
+            t=task(id);if(t.pairedTransfer&&pairingTransition)throw new ApiException(409,"PAIRING_TRANSITION","授权正在切换，请重新连接");if(!t.direction.equals("UPLOAD"))throw new ApiException(409,"NOT_UPLOAD","下载请在浏览器操作");if(busy.contains(id))throw new ApiException(409,"TASK_BUSY","当前分块或校验正在进行，请稍后重试");
             if(action.equals("complete")){
                 if(t.state.equals("COMPLETED"))return t.json();if(t.state.equals("CANCELLED"))throw new ApiException(409,"TASK_CLOSED","任务已结束");
                 if(t.state.equals("COMMITTING")){finishPublish(t);return t.json();}
@@ -119,7 +146,7 @@ public final class TransferManager {
         finally{synchronized(this){t.inFlight=0;t.speed=0;busy.remove(id);slots.release();}}
     }
     private void finishPublish(Task t)throws IOException {
-        repository.publish(t.id,part(t),t.destination,t.size);t.state="COMPLETED";t.error="";t.updated=System.currentTimeMillis();
+        if(t.pairedTransfer)pairedMarker.mark(t.id);repository.publish(t.id,part(t),t.destination,t.size);t.state="COMPLETED";t.error="";t.updated=System.currentTimeMillis();
         try{save(t);}catch(IOException e){t.state="COMMITTING";t.error="文件已完整发布，任务确认保存失败，请重试完成操作";throw e;}
     }
     public synchronized void cleanup(long now)throws IOException {
@@ -128,9 +155,10 @@ public final class TransferManager {
         if(orphan!=null)for(File f:orphan)if(!tasks.containsKey(f.getName().substring(8,44))&&!new File(directory,f.getName().substring(8,44)+".json").exists()&&now-f.lastModified()>TTL)Files.deleteIfExists(f.toPath());
     }
     private static String safePeer(Object value){String text=value instanceof String?(String)value:"浏览器";return text.replaceAll("[\\p{Cntrl}]","").substring(0,Math.min(80,text.replaceAll("[\\p{Cntrl}]","").length()));}
-    public synchronized String beginDownload(SharedFile file,long start,long length,String peer)throws IOException {
+    public synchronized String beginDownload(SharedFile file,long start,long length,String peer)throws IOException {return beginDownload(file,start,length,peer,false);}
+    public synchronized String beginDownload(SharedFile file,long start,long length,String peer,boolean paired)throws IOException {
         if(tasks.size()>=2000)return null; // Transfer must remain possible even when diagnostic history is full.
-        Task t=new Task();t.id=SharedFile.newId();t.name=file.displayName;t.size=Math.max(start+length,file.size);t.offset=start;t.fingerprint=file.id;t.direction="DOWNLOAD";t.peer=safePeer(peer);t.state="DOWNLOADING";
+        Task t=new Task();t.id=SharedFile.newId();t.name=file.displayName;t.size=Math.max(start+length,file.size);t.offset=start;t.fingerprint=file.id;t.direction="DOWNLOAD";t.pairedTransfer=paired;t.peer=safePeer(peer);t.state="DOWNLOADING";
         save(t);tasks.put(t.id,t);busy.add(t.id);return t.id;
     }
     public synchronized void downloadProgress(String id,long bytes,long speed){Task t=tasks.get(id);if(t!=null){t.inFlight=bytes;t.speed=speed;}}

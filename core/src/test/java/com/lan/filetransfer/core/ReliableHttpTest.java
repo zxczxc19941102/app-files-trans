@@ -15,9 +15,11 @@ public class ReliableHttpTest {
     @Rule public TemporaryFolder folder=new TemporaryFolder();
     private SharedRepository repo;private TransferManager manager;private TransferServer server;private final AccessControl auth=new AccessControl();
     private final AtomicInteger opened=new AtomicInteger(),maxOpen=new AtomicInteger();
+    private final Set<String> pairedIds=Collections.synchronizedSet(new HashSet<>());
     private String cookie="";private static final String HOST=System.getProperty("lan.test.host","127.0.0.1");
-    @Before public void start()throws Exception{repo=new SharedRepository(folder.newFolder("received"),folder.newFolder("meta"));manager=new TransferManager(repo,folder.newFolder("tasks"));server=new TransferServer(new TransferServer.Access(){
+    @Before public void start()throws Exception{repo=new SharedRepository(folder.newFolder("received"),folder.newFolder("meta"));manager=new TransferManager(repo,folder.newFolder("tasks"),pairedIds::add);server=new TransferServer(new TransferServer.Access(){
         public SharedRepository repository(){return repo;}public TransferManager transfers(){return manager;}public AccessControl authorization(){return auth;}
+        public void markPairedFile(String id){pairedIds.add(id);}public boolean pairedTransfer(SharedFile f){return pairedIds.contains(f.id);}
         public InputStream open(SharedFile f)throws IOException{int n=opened.incrementAndGet();maxOpen.accumulateAndGet(n,Math::max);return new FilterInputStream(new FileInputStream(repo.receivedFile(f))){public void close()throws IOException{super.close();opened.decrementAndGet();}};}
         public long length(SharedFile f)throws IOException{return repo.receivedFile(f).length();}public boolean available(SharedFile f){try{return repo.receivedFile(f).isFile();}catch(IOException e){return false;}}
         public InputStream asset(String name)throws IOException{return new FileInputStream(new File("../app/src/main/assets",name));}public Map<String,Object> status(){return TransferServer.map("running",true,"deviceName","JVM test host");}
@@ -41,6 +43,26 @@ public class ReliableHttpTest {
         assertEquals(200,request("/","GET").getResponseCode());assertEquals(200,request("/api/health","GET").getResponseCode());
         HttpURLConnection pairing=request("/api/auth","POST");byte[] bytes=Json.stringify(TransferServer.map("token",old)).getBytes(StandardCharsets.UTF_8);pairing.setFixedLengthStreamingMode(bytes.length);try(OutputStream out=pairing.getOutputStream()){out.write(bytes);}assertEquals(200,pairing.getResponseCode());cookie=pairing.getHeaderField("Set-Cookie").split(";",2)[0];read(pairing.getInputStream());assertEquals(200,request("/api/files","GET").getResponseCode());
         auth.configure(AccessControl.newPairingCode());assertEquals(401,request("/api/files","GET").getResponseCode());assertEquals(401,request((String)ticket.get("url"),"GET").getResponseCode());
+    }
+    @Test public void disablingPairingHidesProtectedFilesAndTasksUntilReenabled()throws Exception{
+        String normal=create("ordinary.txt",0);post("/api/transfers/"+normal+"/complete",Collections.emptyMap(),200);
+        auth.configure("7304");cookie=auth.pair("7304","first").split(";",2)[0];String oldRevision=auth.revision();
+        String id=create("protected.bin",3);chunk(id,0,new byte[]{1,2,3},200);post("/api/transfers/"+id+"/complete",Collections.emptyMap(),200);
+        HttpURLConnection legacy=request("/api/upload?name=protected-legacy.bin","POST");try(OutputStream out=legacy.getOutputStream()){out.write(7);}
+        assertEquals(201,legacy.getResponseCode());String legacyId=(String)((Map<?,?>)result(legacy).get("file")).get("id");
+        String partial=create("protected-incomplete",2);chunk(partial,0,new byte[]{7},200);
+        Map<?,?> ticket=post("/api/files/zip",TransferServer.map("ids",Arrays.asList(id),"prepare",true),200);
+        auth.configure("");HttpURLConnection stale=request("/api/files","GET");stale.setRequestProperty("X-Lan-Auth-Revision",oldRevision);assertEquals(401,stale.getResponseCode());assertEquals("AUTH_CHANGED",result(stale).get("code"));
+        cookie="";assertEquals(1,((List<?>)result(request("/api/files","GET")).get("files")).size());
+        for(String hidden:Arrays.asList(id,legacyId)){
+            assertEquals(404,request("/api/files/"+hidden+"/download","GET").getResponseCode());
+            post("/api/files/"+hidden+"/delete",Collections.emptyMap(),404);assertTrue(repo.receivedFile(repo.get(hidden)).isFile());
+        }
+        assertEquals(404,request("/api/transfers/"+partial,"GET").getResponseCode());chunk(partial,1,new byte[]{8},404);
+        post("/api/files/zip",TransferServer.map("ids",Arrays.asList(id)),404);
+        assertEquals(410,request((String)ticket.get("url"),"GET").getResponseCode());assertEquals(200,request("/api/files/"+normal+"/download","GET").getResponseCode());
+        auth.configure("1700");cookie=auth.pair("1700","second").split(";",2)[0];assertEquals(3,((List<?>)result(request("/api/files","GET")).get("files")).size());
+        assertArrayEquals(new byte[]{1,2,3},read(request("/api/files/"+id+"/download","GET").getInputStream()));chunk(partial,1,new byte[]{8},200);
     }
     @Test public void zipUsesOnlyOneOpenStreamAndRangeSeeksReceivedFiles()throws Exception{
         List<String> ids=new ArrayList<>();for(int i=0;i<12;i++){String id=create("same.txt",4);chunk(id,0,new byte[]{0,1,2,3},200);post("/api/transfers/"+id+"/complete",Collections.emptyMap(),200);ids.add(id);}

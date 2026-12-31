@@ -52,8 +52,12 @@ def run():
     button=next(e for e in layout.iter('Button') if e.get(android+'id')=='@+id/start_stop')
     activity=(ROOT/'app/src/main/java/com/lan/filetransfer/MainActivity.java').read_text(encoding='utf-8')
     assert state.get(android+'layout_height')=='wrap_content' and int(state.get(android+'maxLines','0'))<=3 and controls.get(android+'layout_height')=='wrap_content','Status text must remain bounded beside the service button'
-    assert row.get(android+'layout_height')=='325dp' and button.get(android+'layout_height')=='38dp','Initial QR/action row must reserve fixed space for the service control'
-    assert 'sp.width=expanded?0:LinearLayout.LayoutParams.WRAP_CONTENT' in activity and 'sp.weight=expanded?1:0' in activity,'Expanded drag layout must keep the service control beside the QR'
+    assert row.get(android+'orientation')=='horizontal' and controls in list(row) and button in list(controls), 'The QR and service action must remain in the same horizontal row'
+    assert button.get(android+'layout_height')=='38dp' and state in list(controls), 'The service action must retain its own touch target'
+    way2=next(e for e in layout.iter('TextView') if e.get(android+'id')=='@+id/way2')
+    assert way2.get(android+'layout_height')=='wrap_content', 'Connection instructions must measure wrapped lines'
+    assert 'ValueAnimator.ofFloat' in activity and 'addressHeight==0?View.GONE' in activity, 'QR resize must animate and hide the address after expansion'
+
 
     env=os.environ.copy();env['LAN_TEST_PAIRING']=f'{secrets.randbelow(10_000):04d}'
     cp=os.pathsep.join(str(ROOT/'core/build/classes/java'/part) for part in ('main','test'))
@@ -137,6 +141,7 @@ def run():
             page.locator('#refresh').click();wait_js(page,"document.getElementById('connection').textContent.includes('授权')")
             try:http('/api/files');raise AssertionError('Unauthorized access succeeded')
             except urllib.error.HTTPError as error:assert error.code==401
+            page.wait_for_function("document.getElementById('connection').textContent.includes('已断开')");page.reload(wait_until='domcontentloaded')
             page.locator('#pair').click();page.locator('#dialog-input').fill(env['LAN_TEST_PAIRING']);page.locator('#dialog-confirm').click()
             wait_js(page,"!document.getElementById('connection').textContent.includes('授权')",timeout=15000)
             command('rotate');page.locator('#refresh').click();wait_js(page,"document.getElementById('connection').textContent.includes('授权')")
