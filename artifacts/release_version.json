@@ -1,38 +1,33 @@
 {
-  "version": "V2.5",
-  "versionName": "2.5",
-  "versionCode": 25,
-  "artifact": "artifacts/app-debug-V2.5.apk",
-  "sizeBytes": 2940572,
-  "sha256": "7bdf0d8588c9261d7eb149edde110af3c84f9c5cb29bdbbf87d64ed8826a193b",
-  "builtAt": "2026-12-31T17:37:12.1673805+08:00",
-  "result": "package_successful_device_acceptance_blocked",
+  "version": "V2.6",
+  "versionName": "2.6",
+  "versionCode": 26,
+  "artifact": "artifacts/app-debug-V2.6.apk",
+  "sizeBytes": 2945512,
+  "sha256": "d4faf935a934edda7f7ba7f43287e4bd1ce318154d42114bd81d251776ca1075",
+  "builtAt": "2027-01-01T22:04:41.4653161+08:00",
+  "result": "package_successful_device_acceptance_pending",
   "published": false,
   "checks": {
     "coreTests": {
       "failed": 0,
-      "skipped": 1,
-      "total": 92,
-      "passed": 91
+      "total": 99,
+      "skipped": 0,
+      "passed": 99
     },
     "build": "passed",
-    "lint": "0 errors, 43 warnings",
+    "lint": "0 errors, 44 warnings",
     "javascript": "passed",
     "headlessBrowser": "passed; actual Java core, not Android runtime",
     "signature": "APK signature verified",
-    "deviceInstall": "attempted, not confirmed: realme RMX8899 initially connected; adb install -r timed out, USB ADB transport offline then absent",
-    "deviceAcceptance": {
-      "date": "2026-12-31",
-      "device": "realme RMX8899",
-      "result": "blocked before install confirmation",
-      "report": "artifacts/feature-suite-V2.5-2026-12-31.md"
-    }
+    "deviceInstall": "Android 15 emulator (API 35) passed: install, launch, transfer, export, USB-only, Wi-Fi recovery. Physical device pending."
   },
   "commands": [
-    "gradle core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --rerun-tasks --console=plain --max-workers=2",
+    "gradle core:test assembleDebug lintDebug -PtestHost=192.168.1.100 --rerun-tasks --console=plain --max-workers=2",
     "node --check app/src/main/assets/app.js",
     "python tools/test_browser_reliability.py",
     "apksigner verify --verbose",
-    "aapt dump badging"
+    "aapt dump badging",
+    "python tools/test_android_transfer.py emulator-5554"
   ]
 }
