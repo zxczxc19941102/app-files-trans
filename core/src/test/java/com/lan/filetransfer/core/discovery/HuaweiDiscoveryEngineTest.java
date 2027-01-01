@@ -27,8 +27,18 @@ public class HuaweiDiscoveryEngineTest {
         engine.start(Collections.singletonList(LanSubnet.create("192.168.1.10",24)));engine.updateSubnets(Collections.singletonList(LanSubnet.create("192.168.1.10",25)));assertEquals(2,instances.get());assertTrue(all.get(0).closed);assertTrue(engine.isRunning());engine.refreshNow();assertNotNull(all.get(1).sent.poll(2,TimeUnit.SECONDS));engine.stop();
     }
     @Test public void realJdkUdpTransportLoopbackRoundTrip()throws Exception{
-        HuaweiDiscoveryEngine.JdkUdpTransport a=new HuaweiDiscoveryEngine.JdkUdpTransport(System.getProperty("testHost","192.168.10.127"),0),b=new HuaweiDiscoveryEngine.JdkUdpTransport(System.getProperty("testHost","192.168.10.127"),0);
-        try{byte[] expected=CoapCodec.buildConPacketB(0x3456,0x1234,System.getProperty("testHost","192.168.10.127"),5684,"hello".getBytes(StandardCharsets.UTF_8));a.send(expected,System.getProperty("testHost","192.168.10.127"),b.localPort());HuaweiDiscoveryEngine.Packet got=b.receive();assertArrayEquals(expected,got.bytes);assertEquals(System.getProperty("testHost","192.168.10.127"),got.sourceIp);byte[] ack=CoapCodec.buildEmptyAck(0x3456);b.send(ack,System.getProperty("testHost","192.168.10.127"),a.localPort());assertArrayEquals(ack,a.receive().bytes);}finally{a.close();b.close();}
+        String host=System.getProperty("lan.test.host","127.0.0.1");
+        try(HuaweiDiscoveryEngine.JdkUdpTransport a=new HuaweiDiscoveryEngine.JdkUdpTransport(host,0);
+            HuaweiDiscoveryEngine.JdkUdpTransport b=new HuaweiDiscoveryEngine.JdkUdpTransport(host,0)){
+            byte[] expected=CoapCodec.buildConPacketB(0x3456,0x1234,host,5684,"hello".getBytes(StandardCharsets.UTF_8));
+            a.send(expected,host,b.localPort());
+            HuaweiDiscoveryEngine.Packet got=b.receive();
+            assertArrayEquals(expected,got.bytes);
+            assertEquals(host,got.sourceIp);
+            byte[] ack=CoapCodec.buildEmptyAck(0x3456);
+            b.send(ack,host,a.localPort());
+            assertArrayEquals(ack,a.receive().bytes);
+        }
     }
     private static Map<String,Object> record(String ip,String name){Map<String,Object> m=new LinkedHashMap<>();m.put("deviceId",com.lan.filetransfer.core.Json.stringify(Collections.singletonMap("UDID","peer-123")));m.put("devicename",name);m.put("type",14);m.put("mode",1);m.put("bType",5);m.put("wlanIp",ip);m.put("serviceData","port:38763,");m.put("capabilityBitmap",Collections.singletonList(192L));return m;}
     private static byte[] wire(Map<String,Object> m,String ip){return CoapCodec.buildNonPacketA(3,ip,(com.lan.filetransfer.core.Json.stringify(m)+"\u0000").getBytes(StandardCharsets.UTF_8));}

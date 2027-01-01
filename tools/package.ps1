@@ -1,4 +1,4 @@
-﻿param([string]$TestHost = '192.168.10.127')
+﻿param([string]$TestHost = $(if ($env:LAN_TEST_HOST) { $env:LAN_TEST_HOST } else { '127.0.0.1' }))
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 Set-Location -LiteralPath $root

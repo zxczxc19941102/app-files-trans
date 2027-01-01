@@ -56,14 +56,18 @@
 环境现用 JDK 21.0.9、Gradle 8.11.1、AGP 8.9.2、compile/target 35、min 26、Java 11 源码兼容。工具链路径读 `E:\LanTransferToolchain\env.json`；无此文件时设置 JAVA_HOME/ANDROID_HOME 并使用 Gradle Wrapper。
 
 ```powershell
-.\tools\gradle.ps1 core:test assembleDebug lintDebug -PtestHost=192.168.10.127 --max-workers=2 --console=plain
+# 如回环地址出现连接重置，将此处示例换为本机实际局域网 IPv4
+$env:LAN_TEST_HOST = '192.168.1.100'
+.\tools\gradle.ps1 core:test assembleDebug lintDebug --rerun-tasks --max-workers=2 --console=plain
 node --check .\app\src\main\assets\app.js
 python .\tools\test_browser_reliability.py
 # 下一次成功打包才继续版本（再次运行会生成下一个成功版本）
-.\tools\package.ps1 -TestHost 192.168.10.127
+.\tools\package.ps1
 ```
 
-IP 应替换为运行测试电脑的有效 IPv4。在本机 127.0.0.1 出现连接重置，故记录中显式使用当前网卡 IP。测试主机始终使用生产同一份 Java server；**这不是让电脑程序代替 APK 运行服务器**，部署 APP 时没有此程序。
+HTTP、UDP 和浏览器测试共用 `LAN_TEST_HOST`，未设置时使用 `127.0.0.1`。Gradle 的 `-PtestHost` 和打包脚本的 `-TestHost` 可分别覆盖该值。浏览器测试需要 Python 3.11+、Playwright 和 Chromium，读取 `JAVA_HOME` 或本地工具链配置。测试主机运行 APK 同源的 Java 服务，正常使用 APK 无需电脑客户端。
+
+另可在一次性 Android 模拟器启动 APK，保持配对关闭并确认页面显示运行中。将 SDK 的 `platform-tools` 加入 PATH 后，执行 `python .\tools\test_android_transfer.py emulator-5554`，序列号按 `adb devices` 修改。脚本通过 ADB 转发验证 APK 的分块上传、Range、ZIP 和文件管理。Android 10 以上还会核对自动导出副本，测试结束后副本保留在模拟器的公共下载目录。该测试无法验证两台实体设备间的 Wi-Fi 连通性。
 
 ## 局域网排查
 

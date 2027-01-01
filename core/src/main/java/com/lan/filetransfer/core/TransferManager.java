@@ -1,6 +1,8 @@
 package com.lan.filetransfer.core;
 
 import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.*;
@@ -104,18 +106,44 @@ public final class TransferManager {
     public synchronized boolean reserveLegacyUpload(){return reserveLegacyUpload(false);}
     public synchronized void releaseLegacyUpload(boolean paired){if(paired&&pairedLegacyUploads>0)pairedLegacyUploads--;slots.release();}
     public synchronized void releaseLegacyUpload(){releaseLegacyUpload(false);}
+    private FileChannel openPartForAppend(Task task)throws IOException {
+        // Never recreate a vanished part or extend a truncated acknowledged prefix.
+        try{return FileChannel.open(part(task).toPath(),StandardOpenOption.WRITE);}
+        catch(NoSuchFileException e){throw damagedPart();}
+    }
+    private static ApiException damagedPart(){
+        return new ApiException(409,"PART_DAMAGED","临时文件缺失或损坏，请取消任务后重新上传");
+    }
     public Map<String,Object> append(String id,long offset,long length,InputStream in)throws IOException {
         Task t;
         synchronized(this){t=task(id);if(t.pairedTransfer&&pairingTransition)throw new ApiException(409,"PAIRING_TRANSITION","授权正在切换，请重新连接");if(!t.direction.equals("UPLOAD"))throw new ApiException(409,"NOT_UPLOAD","不是上传任务");if(terminal(t)||t.state.equals("COMMITTING"))throw new ApiException(409,"TASK_CLOSED","任务已结束");if(offset!=t.offset)throw new ApiException(409,"OFFSET_MISMATCH","偏移不一致，请查询已确认偏移");if(length<=0||length>CHUNK_LIMIT||length>t.size-t.offset)throw new ApiException(400,"INVALID_CHUNK","分块长度无效（最大4MiB）");if(busy.contains(id)||!slots.tryAcquire())throw new ApiException(429,"UPLOAD_BUSY","最多同时处理两个文件，请稍后重试");busy.add(id);t.state="UPLOADING";t.error="";}
         long old=offset,start=System.nanoTime(),read=0;
-        try(RandomAccessFile out=new RandomAccessFile(part(t),"rw")){
+        try(FileChannel out=openPartForAppend(t)){
+            if(out.size()<old)throw damagedPart();
             if(length>repository.root().getUsableSpace()-262144)throw new ApiException(507,"NO_SPACE","手机存储空间不足");
-            out.setLength(old);out.seek(old);byte[] buffer=new byte[65536];long remaining=length;
-            while(remaining>0){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("服务停止");int n=in.read(buffer,0,(int)Math.min(buffer.length,remaining));if(n<0)throw new EOFException("连接中断，当前分块未确认");if(n>0){out.write(buffer,0,n);remaining-=n;read+=n;synchronized(this){t.inFlight=read;t.speed=(long)(read/Math.max(.001,(System.nanoTime()-start)/1e9));}}}
-            out.getFD().sync();
-            synchronized(this){t.offset=old+length;t.updated=System.currentTimeMillis();t.state="PAUSED";try{save(t);}catch(IOException e){t.offset=old;throw e;}return t.json();}
+            out.truncate(old).position(old);
+            ByteBuffer buffer=ByteBuffer.allocate(65536);
+            while(read<length){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("服务停止");
+                int n=in.read(buffer.array(),0,(int)Math.min(buffer.capacity(),length-read));
+                if(n<0)throw new EOFException("连接中断，当前分块未确认");
+                if(n==0)continue;
+                buffer.clear();
+                buffer.limit(n);
+                while(buffer.hasRemaining())out.write(buffer);
+                read+=n;
+                synchronized(this){t.inFlight=read;t.speed=(long)(read/Math.max(.001,(System.nanoTime()-start)/1e9));}
+            }
+            out.force(true);
+            synchronized(this){
+                t.offset=old+length;t.inFlight=0;t.speed=0;t.updated=System.currentTimeMillis();t.state="PAUSED";
+                try{save(t);}catch(IOException e){t.offset=old;throw e;}
+                return t.json();
+            }
         }catch(IOException e){
-            try(RandomAccessFile out=new RandomAccessFile(part(t),"rw")){out.setLength(old);}catch(IOException rollback){e.addSuppressed(rollback);}
+            // truncate only removes unconfirmed data, even when the original file became shorter.
+            try(FileChannel out=FileChannel.open(part(t).toPath(),StandardOpenOption.WRITE)){out.truncate(old);}
+            catch(IOException rollback){e.addSuppressed(rollback);}
             synchronized(this){t.offset=old;t.state="FAILED";t.error=e instanceof ApiException?e.getMessage():"连接或存储异常；可从已确认偏移重试";try{save(t);}catch(IOException save){e.addSuppressed(save);}}
             throw e;
         }finally{synchronized(this){t.inFlight=0;t.speed=0;busy.remove(id);slots.release();}}

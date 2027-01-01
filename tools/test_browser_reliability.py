@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
-HOST=os.environ.get('LAN_TEST_HOST','192.168.10.127')
+HOST=os.environ.get('LAN_TEST_HOST','127.0.0.1')
 BASE=f'http://{HOST}:12123'
 OUT=ROOT/'artifacts'/'browser-reliability'
 OUT.mkdir(parents=True,exist_ok=True)
@@ -61,7 +61,11 @@ def run():
 
     env=os.environ.copy();env['LAN_TEST_PAIRING']=f'{secrets.randbelow(10_000):04d}'
     cp=os.pathsep.join(str(ROOT/'core/build/classes/java'/part) for part in ('main','test'))
-    java=r'E:\LanTransferToolchain\jdk-21.0.9+10\bin\java.exe'
+    java_home=env.get('JAVA_HOME')
+    toolchain=Path(r'E:\LanTransferToolchain\env.json')
+    if not java_home and toolchain.is_file():
+        java_home=json.loads(toolchain.read_text(encoding='utf-8-sig'))['java']
+    java=str(Path(java_home)/'bin'/'java.exe') if java_home else 'java'
     log=(WORK/'host.log').open('w',encoding='utf-8')
     process=subprocess.Popen([java,'-Xmx64m','-XX:ActiveProcessorCount=2','-cp',cp,'com.lan.filetransfer.core.BrowserTestHost',str(WORK),str(ROOT/'app/src/main/assets')],stdout=log,stderr=subprocess.STDOUT,env=env,creationflags=subprocess.CREATE_NO_WINDOW|subprocess.BELOW_NORMAL_PRIORITY_CLASS)
     try:

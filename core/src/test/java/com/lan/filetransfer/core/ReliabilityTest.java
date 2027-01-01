@@ -35,6 +35,34 @@ public class ReliabilityTest {
         String id=create("tail",5);manager.append(id,0,2,new ByteArrayInputStream(new byte[]{1,2}));File part=new File(repo.root(),".resume-"+id+".part");try(FileOutputStream out=new FileOutputStream(part,true)){out.write(new byte[]{3,4});}
         manager=new TransferManager(repo,tasks);assertEquals(2,part.length());
     }
+    @Test public void missingOrShortPartNeverFillsAcknowledgedBytesWithZeros()throws Exception{
+        for(boolean missing:new boolean[]{true,false}){
+            String id=create("partial.bin",4);
+            manager.append(id,0,2,new ByteArrayInputStream(new byte[]{11,22}));
+            Path part=new File(repo.root(),".resume-"+id+".part").toPath();
+            if(missing)Files.delete(part);else Files.write(part,new byte[]{11});
+            manager=new TransferManager(repo,tasks);
+            assertEquals("FAILED",manager.get(id).get("state"));
+            for(int attempt=0;attempt<2;attempt++){
+                expect("PART_DAMAGED",()->manager.append(id,2,2,new ByteArrayInputStream(new byte[]{33,44})));
+                assertEquals(2L,manager.get(id).get("offset"));
+                assertEquals(0,manager.active());
+                if(missing)assertFalse(Files.exists(part));else assertArrayEquals(new byte[]{11},Files.readAllBytes(part));
+            }
+            expect("UPLOAD_INCOMPLETE",()->manager.action(id,"complete",Collections.emptyMap()));
+            assertTrue(repo.list().isEmpty());
+            manager.action(id,"cancel",Collections.emptyMap());
+            assertFalse(Files.exists(part));
+        }
+    }
+    @Test public void acknowledgedChunkDoesNotDoubleCountProgress()throws Exception{
+        String id=create("progress.bin",3);
+        Map<String,Object> ack=manager.append(id,0,3,new ByteArrayInputStream(new byte[]{1,2,3}));
+        assertEquals(3L,ack.get("offset"));
+        assertEquals(0L,ack.get("inFlight"));
+        assertEquals(0L,ack.get("speed"));
+        assertEquals(manager.get(id),ack);
+    }
     @Test public void emptyPauseCancelAndExpiredCleanup()throws Exception{
         String empty=create("空.txt",0);manager.action(empty,"complete",Collections.emptyMap());assertEquals(0,repo.get(empty).size);
         String id=create("cancel",10);manager.action(id,"pause",Collections.emptyMap());manager.action(id,"cancel",Collections.emptyMap());assertFalse(new File(repo.root(),".resume-"+id+".part").exists());

@@ -22,4 +22,4 @@ if (System.getProperty('os.name').toLowerCase().contains('windows') && !projectD
 if (project.hasProperty("testJava")) { tasks.named("test") { executable = project.property("testJava") } }
 
 // Select a documented test bind target when a host loopback filter resets 127.0.0.1.
-tasks.named("test") { systemProperty "lan.test.host", project.findProperty("testHost") ?: "127.0.0.1" }
+tasks.named("test") { systemProperty "lan.test.host", project.findProperty("testHost") ?: System.getenv("LAN_TEST_HOST") ?: "127.0.0.1" }
