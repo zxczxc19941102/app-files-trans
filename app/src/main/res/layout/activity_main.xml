@@ -8,8 +8,8 @@
             </RelativeLayout>
             <LinearLayout android:id="@+id/qr_action_row" android:layout_width="match_parent" android:layout_height="200dp" android:gravity="center" android:orientation="horizontal">
                 <LinearLayout android:id="@+id/qr_card" android:layout_width="232dp" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:background="@drawable/qr_card" android:layout_marginTop="2dp">
-                    <ImageView android:id="@+id/qr" android:layout_width="174dp" android:layout_height="174dp" android:contentDescription="当前局域网访问地址二维码" android:scaleType="fitCenter" />
-                    <TextView android:id="@+id/address" android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center" android:singleLine="true" android:ellipsize="middle" android:text="启动后显示访问地址  ▣" android:textSize="12sp" android:textColor="#253E37" android:background="?android:attr/selectableItemBackground" android:contentDescription="点击复制完整访问地址" />
+                    <ImageView android:id="@+id/qr" android:layout_width="174dp" android:layout_height="174dp" android:contentDescription="Wi-Fi 扫码地址" android:scaleType="fitCenter" />
+                    <TextView android:id="@+id/address" android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center" android:maxLines="3" android:ellipsize="end" android:text="启动后显示访问地址  ▣" android:textSize="12sp" android:textColor="#253E37" android:background="?android:attr/selectableItemBackground" android:contentDescription="点击复制完整访问地址" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/service_controls" android:layout_width="120dp" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:padding="8dp">
                     <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:text="服务已停止" android:textColor="#FFFFFF" android:textSize="12sp" android:maxLines="3" />

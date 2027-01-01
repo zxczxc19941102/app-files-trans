@@ -86,8 +86,8 @@ public final class MainActivity extends Activity {
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int size=Math.max(dp(72),Math.min(dp(224),Math.min((r-l-v.getPaddingLeft()-v.getPaddingRight())-dp(150),(b-t-v.getPaddingTop()-v.getPaddingBottom())-dp(280))));if(size!=maxQrSize){maxQrSize=size;setHeaderExpansion(headerExpansion);}});
         try{state=AppState.get(this);state.autoExportPendingReceived();}catch(IOException e){toast("共享文件存储初始化失败："+e.getMessage());}root.post(()->{setHeaderExpansion(0f);ensureServiceStarted();});
     }
-    @Override protected void onResume(){super.onResume();resumed=true;main.removeCallbacks(tick);main.post(tick);main.post(peersTick);}
-    @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);main.removeCallbacks(peersTick);super.onPause();}
+    @Override protected void onResume(){super.onResume();resumed=true;TransferService.onDisplayChanged=this::updateConnection;main.removeCallbacks(tick);main.post(tick);main.post(peersTick);}
+    @Override protected void onPause(){TransferService.onDisplayChanged=null;resumed=false;main.removeCallbacks(tick);main.removeCallbacks(peersTick);super.onPause();}
     @Override protected void onSaveInstanceState(Bundle out){out.putInt("currentTab",currentTab);super.onSaveInstanceState(out);}
     @Override protected void onDestroy(){if(snapAnimator!=null)snapAnimator.cancel();if(popup!=null)popup.dismiss();main.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
     private void refresh(){
@@ -103,7 +103,22 @@ public final class MainActivity extends Activity {
             finally{refreshing.set(false);}
         });
     }
-    private void updateConnection(){TransferService.Snapshot service=TransferService.snapshot;List<NetworkAddresses.Address> addresses=TransferService.enabled(this)&&service.state!=ServicePolicy.State.STOPPED?service.addresses:NetworkAddresses.find(this);NetworkAddresses.Address chosen=addresses.isEmpty()?null:addresses.get(0);boolean running=TransferService.running;String newUrl=chosen!=null&&running?chosen.url():"";startStop.setEnabled(true);startStop.setText(TransferService.enabled(this)?"停止服务":"启动服务");String stateMessage=TransferService.enabled(this)?service.message:(addresses.isEmpty()?"未连接 Wi-Fi 或热点":"服务未运行");status.setText((running||TransferService.starting?service.message:stateMessage)+" · "+(TransferService.continuous(this)?"持续在线":"智能省电")+" · "+service.active+" 个任务");status.setMaxLines(3);if(!newUrl.equals(currentUrl)||!newUrl.equals(renderedUrl)){currentUrl=newUrl;address.setText(newUrl.isEmpty()?"启动后显示访问地址":newUrl+"  ▣");if(newUrl.isEmpty()){qr.setImageResource(R.drawable.empty_files);qrBitmap=null;renderedUrl="";}else{renderedUrl=newUrl;String expected=newUrl;io.execute(()->{try{Bitmap bitmap=createQr(expected);main.post(()->{if(!isDestroyed()&&expected.equals(currentUrl)){qrBitmap=bitmap;qr.setImageBitmap(bitmap);}});}catch(WriterException e){main.post(()->toast("二维码生成失败"));}});}}if(currentUrl.isEmpty()&&qr.getDrawable()==null)qr.setImageResource(R.drawable.empty_files);}
+    private void updateConnection(){
+        TransferService.Snapshot service=TransferService.snapshot;
+        LinkDisplayPolicy link=service.link;
+        String newUrl=link.qr;
+        startStop.setEnabled(true);
+        startStop.setText(TransferService.enabled(this)?"停止服务":"启动服务");
+        boolean live=service.state==ServicePolicy.State.RUNNING;
+        status.setText((live?link.status:service.message)+" · "+(TransferService.continuous(this)?"持续在线":"智能省电")+" · "+service.active+" 个任务");
+        status.setMaxLines(3);
+        address.setText(link.address);
+        ((TextView)findViewById(R.id.header_title)).setText(!newUrl.isEmpty()?"Wi-Fi 扫码地址":"文件传输助手");
+        ((TextView)findViewById(R.id.way1)).setText(link.detail);
+        ((TextView)findViewById(R.id.way2)).setText(!newUrl.isEmpty()?"扫码或点击地址复制 Wi-Fi 链接":live?"纯 USB 有线模式请使用电脑程序传输":"启动服务并连接 Wi-Fi 后可扫码");
+        if(!newUrl.equals(currentUrl)||!newUrl.equals(renderedUrl)){
+            currentUrl=newUrl;qrBitmap=null;qr.setImageResource(R.drawable.empty_files);
+            if(newUrl.isEmpty()){qr.setImageResource(R.drawable.empty_files);qrBitmap=null;renderedUrl="";}else{renderedUrl=newUrl;String expected=newUrl;io.execute(()->{try{Bitmap bitmap=createQr(expected);main.post(()->{if(!isDestroyed()&&expected.equals(currentUrl)){qrBitmap=bitmap;qr.setImageBitmap(bitmap);}});}catch(WriterException e){main.post(()->toast("二维码生成失败"));}});}}if(currentUrl.isEmpty()&&qr.getDrawable()==null)qr.setImageResource(R.drawable.empty_files);}
     public static Bitmap createQr(String url)throws WriterException {
         Map<EncodeHintType,Object> hints=new EnumMap<>(EncodeHintType.class);hints.put(EncodeHintType.MARGIN,4);hints.put(EncodeHintType.ERROR_CORRECTION,ErrorCorrectionLevel.M);hints.put(EncodeHintType.CHARACTER_SET,"UTF-8");
         BitMatrix matrix=new QRCodeWriter().encode(url,BarcodeFormat.QR_CODE,512,512,hints);Bitmap b=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
@@ -111,13 +126,13 @@ public final class MainActivity extends Activity {
     }
     private void toggleService(){
         if(TransferService.enabled(this)){TransferService.requestStop(this);main.postDelayed(this::refresh,300);return;}
-        if(NetworkAddresses.find(this).isEmpty())toast("尚未连接可用 Wi-Fi 或热点;服务将等待网络,连接后自动开放访问地址");
+        if(!TransferService.usb(this)&&NetworkAddresses.find(this).isEmpty())toast("尚未连接可用 Wi-Fi 或热点;服务将等待网络,连接后自动开放访问地址");
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);return;}
         startServiceNow();
     }
     private void startServiceNow(){try{startForegroundService(new Intent(this,TransferService.class).setAction(TransferService.START));startStop.setEnabled(false);main.postDelayed(this::refresh,500);}catch(RuntimeException e){toast("服务启动失败："+e.getMessage());}}
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==NOTIFY){if(results.length==0||results[0]!=PackageManager.PERMISSION_GRANTED)toast("通知权限未开启，系统可能隐藏服务通知");startServiceNow();}}
-    private void copyAddress(){if(currentUrl.isEmpty()){toast("请先启动服务并连接局域网");return;}android.content.ClipboardManager c=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);c.setPrimaryClip(ClipData.newPlainText("局域网访问地址",currentUrl));toast("完整地址已复制");}
+    private void copyAddress(){if(currentUrl.isEmpty()){toast("USB 隧道地址请查看电脑端程序");return;}android.content.ClipboardManager c=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);c.setPrimaryClip(ClipData.newPlainText("局域网访问地址",currentUrl));toast("已复制 Wi-Fi 地址");}
     private void importFiles() {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.pick_files_title)
@@ -141,8 +156,13 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=IMPORT||result!=RESULT_OK||data==null)return;List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());int flags=data.getFlags();status.setText("正在导入 "+uris.size()+" 个文件…");io.execute(()->{int count=0;String failure="";for(Uri uri:uris)try{AppState.get(this).importDocument(uri,flags);count++;}catch(IOException|RuntimeException e){failure=e.getMessage();}int added=count;String error=failure;main.post(()->{if(!isDestroyed()){toast("已共享 "+added+" 个文件"+(error.isEmpty()?"":"；部分失败："+error));refresh();}});});}
     private void menu(View anchor){if(popup!=null&&popup.isShowing()){popup.dismiss();return;}LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setBackgroundResource(R.drawable.menu_background);ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.addView(content);popup=new PopupWindow(scroll,dp(190),dp(250),true);popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));popup.setOutsideTouchable(true);popup.setElevation(dp(12));addMenu(content,"运行模式",this::chooseMode);addMenu(content,"局域网访问授权",this::pairing);addMenu(content,"传输任务中心",this::taskCenter);addMenu(content,"分享二维码",this::shareQr);popup.showAsDropDown(anchor,-dp(132),0,Gravity.END);}
-    private void chooseMode(){new AlertDialog.Builder(this).setTitle("运行模式").setSingleChoiceItems(new String[]{"智能省电：仅活动传输时持锁，锁屏在线受系统限制","持续在线：服务运行时持锁，耗电较高"},TransferService.continuous(this)?1:0,(d,n)->{
-        TransferService.settings(this).edit().putBoolean("continuous",n==1).apply();if(TransferService.enabled(this))startService(new Intent(this,TransferService.class).setAction(TransferService.REFRESH));d.dismiss();refresh();
+    private void chooseMode(){
+        CheckBox usb=new CheckBox(this);
+        usb.setText("允许 USB 有线传输（无 Wi-Fi 时保持有线通道）");
+        usb.setChecked(TransferService.usb(this));
+        int[] selected={TransferService.continuous(this)?1:0};
+        new AlertDialog.Builder(this).setTitle("运行模式").setView(usb).setSingleChoiceItems(new String[]{"智能省电：仅活动传输时持锁，锁屏在线受系统限制","持续在线：服务运行时持锁，耗电较高"},selected[0],(d,n)->selected[0]=n).setPositiveButton("保存",(d,n)->{
+        TransferService.settings(this).edit().putBoolean("usb_wired_enabled",usb.isChecked()).putBoolean("continuous",selected[0]==1).apply();if(TransferService.enabled(this))startService(new Intent(this,TransferService.class).setAction(TransferService.REFRESH));d.dismiss();refresh();
     }).setNeutralButton("系统后台设置",(d,n)->new AlertDialog.Builder(this).setTitle("后台运行指引").setMessage("OPPO / 一加 / 真我：应用信息 → 电池耗电管理，按需允许后台活动、自启动。菜单名称随系统版本变化。可在最近任务中锁定应用。\n\n其他系统：应用信息 → 电池 → 不受限制。持续在线更耗电，仍不能保证系统不回收。强行停止或重启手机后请手动启动服务。\n\n省电/Doze 和厂商策略可能中断网络；恢复后仅恢复用户开启的服务。").setPositiveButton("打开应用设置",(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).setNegativeButton("关闭",null).show()).setNegativeButton("取消",null).show();}
     private void pairing(){String current=TransferService.settings(this).getString("pairing_token","");LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(24),dp(4),dp(24),dp(8));TextView hint=new TextView(this);hint.setText("留空:信任局域网内设备可直接访问\n填写4位数字:网页必须先输入配对码");hint.setTextColor(Color.parseColor("#5B6C65"));hint.setTextSize(14);panel.addView(hint);EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});input.setHint("4位数字（留空关闭配对码）");input.setText(current);input.setGravity(Gravity.CENTER);input.setTextSize(24);input.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);panel.addView(input,new LinearLayout.LayoutParams(-1,dp(64)));new AlertDialog.Builder(this).setTitle("局域网访问授权").setView(panel).setMessage("HTTP未加密;仅在可信局域网使用。更改授权后网页需要重新连接。关闭后配对文件隐藏，重新启用后恢复显示。").setPositiveButton("保存",(dialog,which)->{String code=input.getText().toString().trim();if(!code.isEmpty()&&!AccessControl.isPairingCode(code)){toast("请输入完整的4位数字");return;}setPairing(code);}).setNeutralButton("生成随机码",(dialog,which)->setPairing(AccessControl.newPairingCode())).setNegativeButton("取消",(dialog,which)->dialog.dismiss()).show();}
     private void setPairing(String token){io.execute(()->{try{int removed=AppState.get(this).changeAuthorization(token);main.post(()->{String message=token.isEmpty()?"访问授权已关闭":"4位配对码已启用";if(removed>0)message+="，"+removed+"条配对文件已隐藏（重新启用后恢复）";toast(message);refresh();});}catch(IOException error){main.post(()->toast(error.getMessage()));}});}
@@ -154,7 +174,7 @@ public final class MainActivity extends Activity {
     }
     private void addMenu(LinearLayout parent,String text,Runnable action){TextView item=new TextView(this);item.setText(text);item.setTextSize(15);item.setTextColor(Color.rgb(45,62,54));item.setGravity(Gravity.CENTER_VERTICAL);item.setPadding(dp(18),0,dp(12),0);parent.addView(item,new LinearLayout.LayoutParams(-1,dp(47)));item.setOnClickListener(v->{popup.dismiss();action.run();});}
     private void shareQr(){
-        if(qrBitmap==null||currentUrl.isEmpty()){toast("请先启动服务生成二维码");return;}Bitmap bitmap=qrBitmap;String url=currentUrl;
+        if(qrBitmap==null||currentUrl.isEmpty()){toast("USB 隧道地址请查看电脑端程序");return;}Bitmap bitmap=qrBitmap;String url=currentUrl;
         io.execute(()->{try(FileOutputStream out=new FileOutputStream(new File(getCacheDir(),"qr.png"))){if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("二维码导出失败");out.getFD().sync();main.post(()->sendShare(Uri.parse("content://com.lan.filetransfer.files/qr.png"),"image/png",url));}catch(IOException e){main.post(()->toast("二维码分享失败"));}});
     }
     private Intent shareIntent(Uri uri,String mime,String text){
@@ -196,7 +216,7 @@ public final class MainActivity extends Activity {
         float progress=Math.max(0f,Math.min(1f,requested));headerExpansion=progress;
         int limit=maxQrSize>0?maxQrSize:dp(200),min=Math.min(dp(132),Math.round(limit*.72f));
         int size=min+Math.round((limit-min)*progress);
-        int addressHeight=Math.round(dp(38)*(1f-progress));
+        int addressHeight=Math.round(dp(54)*(1f-progress));
         LinearLayout.LayoutParams qp=(LinearLayout.LayoutParams)qr.getLayoutParams();qp.width=size;qp.height=size;qr.setLayoutParams(qp);
         LinearLayout.LayoutParams cp=(LinearLayout.LayoutParams)qrCard.getLayoutParams();cp.width=Math.max(size+dp(12),Math.min(limit+dp(12),Math.round(dp(182)*(1f-progress))));cp.setMarginEnd(dp(6));qrCard.setLayoutParams(cp);
         LinearLayout.LayoutParams ap=(LinearLayout.LayoutParams)address.getLayoutParams();ap.height=addressHeight;address.setLayoutParams(ap);address.setVisibility(addressHeight==0?View.GONE:View.VISIBLE);address.setAlpha(1f-progress);

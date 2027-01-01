@@ -86,7 +86,16 @@ public final class AppState implements TransferServer.Access {
         List<SharedFile> visible=new ArrayList<>();for(SharedFile file:files)if(!pairedTransfer(file))visible.add(file);return visible;
     }
 
+    private final String installId;
+    @Override public String installId(){return installId;}
     private AppState(Context context) throws IOException {
+        android.content.SharedPreferences prefs=TransferService.settings(context);
+        String id=prefs.getString("installId","");
+        if(id.isEmpty()){
+            id=UUID.randomUUID().toString();
+            if(!prefs.edit().putString("installId",id).commit())throw new IOException("无法保存安装标识");
+        }
+        installId=id;
         this.context=context.getApplicationContext();
         File external=this.context.getExternalFilesDir(null);
         if(external==null)external=this.context.getFilesDir();

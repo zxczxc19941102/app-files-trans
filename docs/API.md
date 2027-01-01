@@ -8,7 +8,7 @@
 
 ## 安全
 
-- 必须使用有效 Host（本机 IP:12123）；拒绝伪造域名、跨源 Origin、跨站 Fetch Metadata。非 GET/HEAD API 必须 `X-Lan-Request: 1`。
+- 必须使用有效 Host（IPv4:12123，回环目的另允许 localhost 或 127.0.0.1 加 1–65535 数字端口）；拒绝伪造域名、跨源 Origin、跨站 Fetch Metadata。非 GET/HEAD API 必须 `X-Lan-Request: 1`。
 - 除 `/`、`/app.js`、`/app.css`、`GET /api/health` 和 `POST /api/auth`，所有接口统一验证可选授权，包括 ZIP 一次性票据兑换。
 - 新安装默认不设置配对码，可信局域网内可直接访问；设置非空4位数字后，除健康检查和配对入口外，请求需有效的 `lan_session` HttpOnly Cookie。手机配对码固定为4位ASCII数字，不能作为 Bearer 凭据或放入 URL；错误尝试按来源 IP 限制，5次失败后冷却60秒。不记访问码、会话令牌日志。
 - POST `/api/auth`：JSON `{"token":"4位数字配对码"}`，返回 `{success:true}` 并设置 HttpOnly/SameSite=Strict/Path=/ Cookie。HTTP 下不能设置 Secure；只适用于可信 LAN。配对失败 401；来源 IP 触发限速返回 429；未设置配对码时该端点返回 409（AUTH_DISABLED）。配对码变更使旧 Cookie 失效。网页使用 `/api/health` 的 `authRevision` 判断会话是否已断开，并在 API 请求附带 `X-Lan-Auth-Revision`；版本不一致返回 401 `AUTH_CHANGED`。关闭配对码时，配对来源的文件和任务从公开接口隐藏，按 ID 也不能访问；重新启用后，已配对客户端可再次访问这些保留的数据。
@@ -22,7 +22,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | `{success,port:12123,authRequired,authRevision}`，不返回文件名/地址等私有信息 |
+| GET | `/api/health` | `{success,port:12123,authRequired,authRevision,installId}`，不返回文件名/地址等私有信息 |
 | GET | `/api/status` | 运行快照、state、mode、地址、空间、activeTasks、revision、任务恢复警告；启用配对时需授权 |
 | GET | `/api/devices` | `{success,enabled,devices:[{id,deviceName,address,port,lastSeen}]}`，启用配对时需授权；发现不可用时 `enabled:false` |
 | GET | `/api/files` | `{success,files:[...],revision,warning}` |
@@ -62,3 +62,5 @@
 ## 常用状态码
 
 400 参数/协议错误；401 AUTH_REQUIRED/AUTH_CHANGED/PAIRING_FAILED；403 来源、路径或权限禁止；404 记录不存在；405 方法不支持；409 状态冲突/文件忙/端口占用；410 文件失效；411 缺少 Content-Length；416 无效 Range；422 摘要不符；429 并发/任务数限制；500 磁盘或授权 IO 错误；507 NO_SPACE。保留至少 1MiB 可用空间保护；磁盘/文件系统仍可能在检查后耗尽，流异常不会生成完成共享项。
+
+installId 是首次安装随机生成的 UUID，用于跨链路匹配，不是身份认证凭据。ADB 客户端始终发送 Host 127.0.0.1:12123 兼容旧版。Origin 如存在必须等于 http:// 加 Host（忽略大小写）。

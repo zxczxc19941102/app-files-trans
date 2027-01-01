@@ -18,6 +18,7 @@ public final class TransferServer implements AutoCloseable {
         boolean available(SharedFile file);
         InputStream asset(String name) throws IOException;
         Map<String,Object> status();
+        default String installId(){return "";}
         default void activityChanged(){}
         default void fileReceived(SharedFile file){}
         default void fileReceived(SharedFile file, boolean pairedTransfer) throws IOException { fileReceived(file); }
@@ -41,7 +42,19 @@ public final class TransferServer implements AutoCloseable {
     private Thread acceptThread;
     private ThreadPoolExecutor workers;
     private ScheduledExecutorService watchdog;
-    public TransferServer(Access access) { this.access=access; }
+    private final String installId;
+    private volatile DestinationPolicy destinations;
+    private volatile long lastLoopbackRequestAt, lastRndisRequestAt;
+    public long lastLoopbackRequestAt(){return lastLoopbackRequestAt;}
+    public long lastRndisRequestAt(){return lastRndisRequestAt;}
+    public void destinations(DestinationPolicy policy){destinations=Objects.requireNonNull(policy);}
+    public TransferServer(Access access) { this(access,DestinationPolicy.local()); }
+    public TransferServer(Access access, DestinationPolicy policy) {
+        this.access=access;
+        destinations(policy);
+        String id=access.installId();
+        installId=id.isEmpty()?UUID.randomUUID().toString():id;
+    }
     public synchronized boolean isRunning(){return listener!=null&&!listener.isClosed();}
     public synchronized void start() throws IOException {
         if(isRunning())return;
@@ -56,7 +69,9 @@ public final class TransferServer implements AutoCloseable {
     }
     private void accept(ServerSocket socket) {
         while(!socket.isClosed())try {
-            Socket s=socket.accept();s.setSoTimeout(30000);s.setTcpNoDelay(true);Client c=new Client(s);clients.add(c);
+            Socket s=socket.accept();
+            if(!destinations.allows(s.getLocalAddress())) { s.close(); continue; }
+            s.setSoTimeout(30000);s.setTcpNoDelay(true);Client c=new Client(s);clients.add(c);
             try { workers.execute(()->handle(c)); }catch(RejectedExecutionException e){try{error(c,503,"SERVER_BUSY","当前连接过多，请稍后重试");}catch(IOException ignored){/* peer closed */}finally{c.close();clients.remove(c);}}
         }catch(IOException e){if(!socket.isClosed())try{Thread.sleep(100);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();break;}}
     }
@@ -64,7 +79,11 @@ public final class TransferServer implements AutoCloseable {
         try {
             Request request=parse(client);
             if(request.method.equals("OPTIONS"))throw new ApiException(405,"METHOD_NOT_ALLOWED","不允许跨域请求");
-            validateOrigin(request);
+            InetAddress local=client.socket.getLocalAddress();
+            if(!destinations.allows(local)) return;
+            validateOrigin(request,local.isLoopbackAddress());
+            if(local.isLoopbackAddress()) lastLoopbackRequestAt=System.currentTimeMillis();
+            else if(destinations.isRndis(local)) lastRndisRequestAt=System.currentTimeMillis();
             access.activityChanged();route(client,request);
         } catch(ApiException e) { if(!client.committed)try{error(client,e.status,e.code,e.getMessage());}catch(IOException ignored){/* peer closed */} }
         catch(SocketTimeoutException e) {if(!client.committed)try{error(client,408,"TIMEOUT","请求超时，请重试");}catch(IOException ignored){/* peer closed */}}
@@ -79,7 +98,7 @@ public final class TransferServer implements AutoCloseable {
             Object token=body(c,r).get("token");if(!(token instanceof String))throw new ApiException(400,"TOKEN_REQUIRED","请输入配对码");
             c.extra.put("Set-Cookie",auth.pair((String)token,c.socket.getInetAddress().getHostAddress()));json(c,200,map("success",true));return;
         }
-        if(r.path.equals("/api/health")){synchronized(auth==null?this:auth){json(c,200,map("success",true,"port",PORT,"authRequired",auth!=null&&auth.enabled(),"authRevision",auth==null?"none":auth.revision()));}return;}
+        if(r.path.equals("/api/health")){synchronized(auth==null?this:auth){json(c,200,map("success",true,"port",PORT,"installId",installId,"authRequired",auth!=null&&auth.enabled(),"authRevision",auth==null?"none":auth.revision()));}return;}
         if(r.path.startsWith("/api/")&&auth!=null)synchronized(auth){
             c.authRevision=auth.revision();c.paired=auth.enabled();String pageRevision=r.headers.get("x-lan-auth-revision");
             if(pageRevision!=null&&!pageRevision.equals(c.authRevision))throw new ApiException(401,"AUTH_CHANGED","手机授权已变更，请刷新页面重新连接");
@@ -113,7 +132,7 @@ public final class TransferServer implements AutoCloseable {
             throw new ApiException(405,"METHOD_NOT_ALLOWED","接口方法不允许");
         }
         if(r.method.equals("GET")||r.method.equals("HEAD")) {
-            if(r.path.equals("/api/health")){json(c,200,map("success",true,"port",PORT));return;}
+
             if(r.path.equals("/api/status")) {Map<String,Object> status=new LinkedHashMap<>(access.status());status.put("success",true);status.put("port",PORT);status.put("revision",repo.revision());status.put("warning",repo.warning());json(c,200,status);return;}
             if(r.path.equals("/api/files")) {
                 long revision=repo.revision();
@@ -274,9 +293,9 @@ public final class TransferServer implements AutoCloseable {
         if(r.query.containsKey("path"))throw new ApiException(400,"INVALID_PATH","本服务只接受共享ID，不接受路径参数");
         return r;
     }
-    private static void validateOrigin(Request r) throws ApiException {
+    private static void validateOrigin(Request r,boolean loopback) throws ApiException {
         String host=r.headers.get("host");
-        if(host==null||!host.matches("(?i)(localhost|127\\.0\\.0\\.1|[0-9]{1,3}(\\.[0-9]{1,3}){3}):12123"))throw new ApiException(403,"INVALID_HOST","请使用手机IPv4地址和固定端口12123访问");
+        if(!HostPolicy.isAllowed(host,loopback))throw new ApiException(403,"INVALID_HOST","请使用手机IPv4地址和固定端口12123访问");
         String origin=r.headers.get("origin");
         if(origin!=null&&!origin.equalsIgnoreCase("http://"+host))throw new ApiException(403,"CROSS_ORIGIN","拒绝跨站请求");
         if(r.method.equals("POST")&&!"1".equals(r.headers.get("x-lan-request")))throw new ApiException(403,"REQUEST_HEADER_REQUIRED","修改操作需要X-Lan-Request: 1请求头");
