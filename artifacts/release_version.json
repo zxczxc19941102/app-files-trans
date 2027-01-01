@@ -7,7 +7,7 @@
   "sha256": "d4faf935a934edda7f7ba7f43287e4bd1ce318154d42114bd81d251776ca1075",
   "builtAt": "2027-01-01T22:04:41.4653161+08:00",
   "result": "package_successful_device_acceptance_pending",
-  "published": false,
+  "published": true,
   "checks": {
     "coreTests": {
       "failed": 0,
@@ -29,5 +29,6 @@
     "apksigner verify --verbose",
     "aapt dump badging",
     "python tools/test_android_transfer.py emulator-5554"
-  ]
+  ],
+  "releaseUrl": "https://github.com/zxczxc19941102/app-files-trans/releases/tag/V2.6"
 }
