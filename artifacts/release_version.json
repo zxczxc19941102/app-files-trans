@@ -1,34 +1,32 @@
 {
-  "version": "V2.6",
-  "versionName": "2.6",
-  "versionCode": 26,
-  "artifact": "artifacts/app-debug-V2.6.apk",
-  "sizeBytes": 2945512,
-  "sha256": "d4faf935a934edda7f7ba7f43287e4bd1ce318154d42114bd81d251776ca1075",
-  "builtAt": "2027-01-01T22:04:41.4653161+08:00",
+  "version": "V2.7",
+  "versionName": "2.7",
+  "versionCode": 27,
+  "artifact": "artifacts/app-debug-V2.7.apk",
+  "sizeBytes": 2951368,
+  "sha256": "b435c270802e4086587c32328b7fc75ef64838970e7951019e847881eb2fae31",
+  "builtAt": "2027-01-02T22:56:25.1841777+08:00",
   "result": "package_successful_device_acceptance_pending",
-  "published": true,
+  "published": false,
   "checks": {
     "coreTests": {
+      "passed": 101,
       "failed": 0,
-      "total": 99,
       "skipped": 0,
-      "passed": 99
+      "total": 101
     },
     "build": "passed",
-    "lint": "0 errors, 44 warnings",
+    "lint": "0 errors, 43 warnings",
     "javascript": "passed",
     "headlessBrowser": "passed; actual Java core, not Android runtime",
     "signature": "APK signature verified",
-    "deviceInstall": "Android 15 emulator (API 35) passed: install, launch, transfer, export, USB-only, Wi-Fi recovery. Physical device pending."
+    "deviceInstall": "Pending physical installation after publication"
   },
   "commands": [
-    "gradle core:test assembleDebug lintDebug -PtestHost=192.168.1.100 --rerun-tasks --console=plain --max-workers=2",
+    "gradle core:test assembleDebug lintDebug -PtestHost=192.168.1.73 --rerun-tasks --console=plain --max-workers=2",
     "node --check app/src/main/assets/app.js",
     "python tools/test_browser_reliability.py",
     "apksigner verify --verbose",
-    "aapt dump badging",
-    "python tools/test_android_transfer.py emulator-5554"
-  ],
-  "releaseUrl": "https://github.com/zxczxc19941102/app-files-trans/releases/tag/V2.6"
+    "aapt dump badging"
+  ]
 }
