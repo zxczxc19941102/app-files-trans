@@ -50,7 +50,7 @@ def run():
     controls=next(e for e in layout.iter('LinearLayout') if e.get(android+'id')=='@+id/service_controls')
     row=next(e for e in layout.iter('LinearLayout') if e.get(android+'id')=='@+id/qr_action_row')
     button=next(e for e in layout.iter('Button') if e.get(android+'id')=='@+id/start_stop')
-    activity=(ROOT/'app/src/main/java/com/lan/filetransfer/MainActivity.java').read_text(encoding='utf-8')
+    activity=''.join((ROOT/'app/src/main/java/com/lan/filetransfer/MainActivity.java').read_text(encoding='utf-8').split())
     assert state.get(android+'layout_height')=='wrap_content' and int(state.get(android+'maxLines','0'))<=3 and controls.get(android+'layout_height')=='wrap_content','Status text must remain bounded beside the service button'
     assert row.get(android+'orientation')=='horizontal' and controls in list(row) and button in list(controls), 'The QR and service action must remain in the same horizontal row'
     assert button.get(android+'layout_height')=='38dp' and state in list(controls), 'The service action must retain its own touch target'
@@ -114,6 +114,20 @@ def run():
             assert remote(task_id)['offset']==pause.stat().st_size
             assert digest(WORK/'received'/pause.name)==digest(pause)
             record('pause_refresh_reselect_resume',{'confirmed_before_refresh':confirmed,'same_upload_id':task_id,'bytes':pause.stat().st_size})
+            wait_js(page,"!loading && files.some(f=>f.displayName==='empty.txt')")
+            page.evaluate("window.savedRow=document.querySelector('#file-list tr')")
+            page.evaluate("refresh()")
+            assert page.evaluate("window.savedRow===document.querySelector('#file-list tr')")
+            record('unchanged_retains_rows','Unchanged revision retains existing row nodes')
+            page.locator('tr').filter(has_text='empty.txt').get_by_role('button',name='重命名',exact=True).click()
+            page.locator('#dialog-input').fill('改名成功.txt')
+            page.locator('#dialog-confirm').click()
+            wait_js(page,"files.some(f=>f.displayName==='改名成功.txt')")
+            page.locator('#pair').click()
+            page.locator('#dialog-input').fill('1')
+            page.get_by_role('button',name='取消',exact=True).last.click()
+            assert not page.locator('#dialog').is_visible()
+            record('rename_and_cancel','Non-empty rename and incomplete pairing cancellation')
             restart=make_file('restart.bin',16)
             page.locator('#file-input').set_input_files(str(restart))
             wait_js(page,"tasks.at(-1).name==='restart.bin'&&tasks.at(-1).loaded>=2097152",timeout=15000)

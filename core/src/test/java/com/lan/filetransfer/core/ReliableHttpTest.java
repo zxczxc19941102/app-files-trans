@@ -24,6 +24,25 @@ public class ReliableHttpTest {
         public long length(SharedFile f)throws IOException{return repo.receivedFile(f).length();}public boolean available(SharedFile f){try{return repo.receivedFile(f).isFile();}catch(IOException e){return false;}}
         public InputStream asset(String name)throws IOException{return new FileInputStream(new File("../app/src/main/assets",name));}public Map<String,Object> status(){return TransferServer.map("running",true,"deviceName","JVM test host");}
     });server.start();}
+    @Test public void queuedClientsDoNotSurviveRestart() throws Exception {
+        List<Socket> sockets=new ArrayList<>();
+        try{
+            for(int i=0;i<12;i++) sockets.add(new Socket(HOST,12123));
+            for(int i=0;i<100 && server.activeConnections()<12;i++)Thread.sleep(20);
+            assertEquals(12,server.activeConnections());
+            server.close();
+            assertEquals(0,server.activeConnections());
+            server.start();
+            assertEquals(200,request("/api/health","GET").getResponseCode());
+        }finally{for(Socket s:sockets)s.close();}
+    }
+    @Test public void restartDiscardsPreparedZipTickets() throws Exception {
+        String id=create("empty",0);
+        post("/api/transfers/"+id+"/complete",Collections.emptyMap(),200);
+        Map<?,?> ticket=post("/api/files/zip",TransferServer.map("ids",Arrays.asList(id),"prepare",true),200);
+        server.close();server.start();
+        assertEquals(410,request((String)ticket.get("url"),"GET").getResponseCode());
+    }
     @After public void stop(){server.close();}
     private HttpURLConnection request(String path,String method)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL("http://"+HOST+":12123"+path).openConnection();c.setRequestMethod(method);c.setConnectTimeout(5000);c.setReadTimeout(30000);if(!cookie.isEmpty())c.setRequestProperty("Cookie",cookie);if(method.equals("POST")){c.setDoOutput(true);c.setRequestProperty("X-Lan-Request","1");}return c;}
     private static byte[] read(InputStream input)throws Exception{try(InputStream in=input;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toByteArray();}}
