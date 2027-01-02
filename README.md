@@ -4,9 +4,9 @@
 
 ## 当前版本
 
-[V2.7 更新说明](https://github.com/zxczxc19941102/app-files-trans/releases/tag/V2.7) · [下载 Android APK](https://github.com/zxczxc19941102/app-files-trans/releases/download/V2.7/app-debug-V2.7.apk)
+[V2.8 更新说明](https://github.com/zxczxc19941102/app-files-trans/releases/tag/V2.8) · [下载 Android APK](https://github.com/zxczxc19941102/app-files-trans/releases/download/V2.8/app-debug-V2.8.apk)
 
-V2.7 改进了共享列表、网页任务取消和授权失效处理。安装包与 V2.6 使用相同签名。旧版签名不同时，请先导出需要保留的接收文件，再自行决定是否卸载旧版。
+V2.8 支持单文件双路上传、连续生成配对码、配对共享标记和网页批量删除。与 V2.7 使用相同签名，可直接覆盖安装。升级后请刷新手机提供的网页。
 
 成功打包版本、versionCode 和 APK SHA-256 以 `artifacts/release_version.json` 为准。只在完整测试通过后递增版本；debug 包仅供侧载测试。
 
