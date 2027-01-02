@@ -15,6 +15,7 @@
                     <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:textStyle="bold" android:text="服务已停止" android:textColor="#FFFFFF" android:textSize="14sp" android:maxLines="3" />
                     <TextView android:id="@+id/service_detail" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:layout_marginVertical="6dp" android:textColor="#D4F7EE" android:textSize="11sp" />
                     <Button android:id="@+id/start_stop" android:layout_width="wrap_content" android:layout_height="38dp" android:minHeight="0dp" android:minWidth="96dp" android:text="启动服务" android:textSize="12sp" android:textColor="#FFFFFF" android:backgroundTint="#03483B" />
+                    <TextView android:id="@+id/pairing_code" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
             <TextView android:id="@+id/way1" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:layout_marginHorizontal="16dp" android:text="方式1：打开电脑浏览器，输入以上的地址即可互传" android:textSize="12sp" android:textColor="#E2F5EF" android:lineSpacingExtra="2dp" />

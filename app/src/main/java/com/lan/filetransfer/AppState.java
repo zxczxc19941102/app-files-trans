@@ -1,6 +1,9 @@
 package com.lan.filetransfer;
 
 import android.content.Context;
+import android.content.ContentUris;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -163,18 +166,46 @@ public final class AppState implements TransferServer.Access {
         List<String> addresses=new ArrayList<>();for(NetworkAddresses.Address a:TransferService.snapshot.addresses)addresses.add(a.url());
         return TransferServer.map("running",TransferService.running,"addresses",addresses,"freeBytes",repository.root().getUsableSpace(),"sharedCount",repository.list().size(),"serviceState",TransferService.snapshot.state.name(),"message",TransferService.snapshot.message,"activeTasks",transfers.active(),"taskWarning",transfers.warning(),"onlineDevicesEnabled",discovery!=null,"mode",TransferService.continuous(context)?"continuous":"smart","deviceName",android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL);
     }
+    // For a picker without a persistable grant, accept only our own selected export.
+    private Uri ownDownload(Uri document) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                !"com.android.providers.downloads.documents".equals(document.getAuthority()) ||
+                !DocumentsContract.isDocumentUri(context, document)) return null;
+        String id = DocumentsContract.getDocumentId(document);
+        if (!id.matches("msf:[0-9]{1,18}")) return null;
+        Uri target = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                Long.parseLong(id.substring(4)));
+        String[] fields = {MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.IS_PENDING};
+        try (Cursor c = context.getContentResolver().query(target, fields, null, null, null)) {
+            if (c != null && c.moveToFirst() && context.getPackageName().equals(c.getString(0))
+                    && (ReceivedFileExporter.DIRECTORY + "/").equals(c.getString(1)) && c.getInt(2) == 0)
+                return target;
+        } catch (SecurityException | IllegalArgumentException unsupported) {
+            return null;
+        }
+        return null;
+    }
+
     public SharedFile importDocument(Uri uri,int flags)throws IOException {
         if(!"content".equals(uri.getScheme()))throw new IOException("只能导入系统文档选择器返回的content URI");
         int read=flags & android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION;
         if(read==0)throw new IOException("文档未授予读取权限");
         try {context.getContentResolver().takePersistableUriPermission(uri,read);}
-        catch(SecurityException e){throw new IOException("文档提供方不支持持久化读取权限，请先保存到本机",e);}
+        catch (SecurityException e) {
+            Uri exported = ownDownload(uri);
+            if (exported == null) throw new IOException("未获得持久读取权限，请使用其他系统文档提供方", e);
+            uri = exported;
+        }
         String name="未命名文件",mime=context.getContentResolver().getType(uri);long size=-1;
         try(Cursor c=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)) {
             if(c==null||!c.moveToFirst())throw new FileNotFoundException("文档已失效");
             if(!c.isNull(0))name=c.getString(0);if(!c.isNull(1))size=c.getLong(1);
         }catch(SecurityException|IllegalArgumentException e){throw new IOException("无法读取文档信息",e);}
         try(InputStream in=context.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取该文档");}
-        return repository.addSaf(uri.toString(),name,size,mime,System.currentTimeMillis());
+        synchronized (this) {
+            return repository.addSaf(uri.toString(), name, size, mime, System.currentTimeMillis(),
+                    authorization.enabled() ? pairingProvenance::mark : null);
+        }
     }
 }

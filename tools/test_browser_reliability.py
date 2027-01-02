@@ -105,7 +105,8 @@ def run():
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#file-list tr').offsetWidth>=document.querySelector('.table-scroll').clientWidth*.9"),width
             page.set_viewport_size({'width':1440,'height':960})
             record('populated_layout','320, 390, 768 px')
-            pause=make_file('pause-refresh.bin',16)
+            peak[0]=0
+            pause=make_file('pause-refresh.bin',48)
             page.locator('#file-input').set_input_files(str(pause))
             wait_js(page,f"tasks.at(-1).name==={json.dumps(pause.name)}&&tasks.at(-1).loaded>=1048576",timeout=15000)
             row=page.locator('.upload-task').filter(has_text=pause.name)
@@ -119,6 +120,8 @@ def run():
             wait_js(page,"tasks.at(-1).state==='done'",timeout=60000)
             assert remote(task_id)['offset']==pause.stat().st_size
             assert digest(WORK/'received'/pause.name)==digest(pause)
+            assert peak[0]==2,peak
+            record('single_file_parallel','Two simultaneous requests for one file, SHA-256 matched')
             record('pause_refresh_reselect_resume',{'confirmed_before_refresh':confirmed,'same_upload_id':task_id,'bytes':pause.stat().st_size})
             wait_js(page,"!loading && files.some(f=>f.displayName==='empty.txt')")
             page.evaluate("window.savedRow=document.querySelector('#file-list tr')")
@@ -134,7 +137,7 @@ def run():
             page.get_by_role('button',name='取消',exact=True).last.click()
             assert not page.locator('#dialog').is_visible()
             record('rename_and_cancel','Non-empty rename and incomplete pairing cancellation')
-            restart=make_file('restart.bin',16)
+            restart=make_file('restart.bin',48)
             page.locator('#file-input').set_input_files(str(restart))
             wait_js(page,"tasks.at(-1).name==='restart.bin'&&tasks.at(-1).loaded>=2097152",timeout=15000)
             restart_id=page.evaluate('tasks.at(-1).id');offset=remote(restart_id)['offset']
@@ -145,7 +148,7 @@ def run():
             wait_js(page,"tasks.at(-1).state==='done'",timeout=60000)
             assert digest(WORK/'received'/restart.name)==digest(restart)
             record('service_stop_restart_resume',{'confirmed_before_stop':offset,'bytes':restart.stat().st_size})
-            cancel=make_file('cancel.bin',16)
+            cancel=make_file('cancel.bin',48)
             page.locator('#file-input').set_input_files(str(cancel))
             wait_js(page,"tasks.at(-1).name==='cancel.bin'&&tasks.at(-1).loaded>=1048576",timeout=15000)
             cancel_id=page.evaluate('tasks.at(-1).id')
@@ -161,6 +164,16 @@ def run():
             import zipfile as z
             with z.ZipFile(zipfile) as archive:assert len(archive.infolist())==2;assert archive.testzip() is None
             record('browser_selected_zip','Two entries, native download, ZIP CRC verification passed')
+            targets=page.evaluate('[...selected]')
+            assert len(targets)==2
+            page.locator('#delete-selected').click()
+            page.locator('#dialog button[value=cancel]').click()
+            assert page.evaluate('selected.size')==2
+            page.locator('#delete-selected').click()
+            page.locator('#dialog-confirm').click()
+            wait_js(page,'!deleting && selected.size===0')
+            assert not set(targets).intersection(f['id'] for f in json.loads(http('/api/files'))['files'])
+            record('bulk_delete','Cancelled once, confirmed two deletions on server')
             page.evaluate("""async () => {
               await enqueue(Array.from({length:100},(_,i)=>new File(['a'],'queued-'+i)));
               document.getElementById('cancel-all').click()

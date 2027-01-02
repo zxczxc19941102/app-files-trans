@@ -24,6 +24,7 @@ let authorizationRevision = null,
 let revision = null,
   lastFull = 0,
   workers = 0,
+  extraLane = false,
   peerName = '手机';
 function bytes(value) {
   if (value < 0) return '大小未知';
@@ -159,7 +160,7 @@ function render() {
       const badge = document.createElement('span');
       badge.className = 'pair-tag';
       badge.textContent = '\u914d\u5bf9';
-      badge.title = '\u901a\u8fc7\u914d\u5bf9\u6388\u6743\u63a5\u6536';
+      badge.title = '仅限配对授权访问';
       line.append(badge);
     }
     line.append(title);
@@ -229,10 +230,61 @@ function render() {
   $('file-count').textContent = `${files.length} 个共享文件`;
   updateSelected();
 }
+let deleting = false;
+async function removeSelection(file) {
+  const method = file.canModify ? 'delete' : 'unshare';
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await api(`/api/files/${file.id}/${method}`, 'POST', {});
+    } catch (error) {
+      if (error.code !== 'FILE_BUSY' || attempt >= 20) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+$('delete-selected').addEventListener('click', async () => {
+  if (deleting || authorizationDisconnected) return;
+  const batch = files.filter((file) => selected.has(file.id));
+  if (!batch.length) return;
+  const count = batch.filter((file) => file.canModify).length;
+  const shown = new Set(visibleAvailable.map((f) => f.id));
+  const hidden = batch.filter((file) => !shown.has(file.id)).length;
+  const summary = [
+    hidden ? `包含当前筛选外的 ${hidden} 项。` : '',
+    count ? `永久删除 ${count} 个接收原件，无法撤销。已导出到 Download/文件传输助手 的副本保留。` : '',
+    batch.length > count ? `${batch.length - count} 个手机共享文件只取消共享，手机原件保留。` : '',
+  ].join('');
+  if ((await ask(`确认处理所选 ${batch.length} 项？`, summary)) === null) return;
+  deleting = true;
+  updateSelected();
+  let done = 0,
+    failure = '';
+  try {
+    for (const file of batch) {
+      try {
+        await removeSelection(file);
+        selected.delete(file.id);
+        done++;
+      } catch (e) {
+        failure = e.message;
+        if (authorizationDisconnected || e.status === 401 || !e.status) break;
+      }
+    }
+  } finally {
+    deleting = false;
+    await refresh(true);
+    updateSelected();
+    notify(
+      failure ? `已处理 ${done} 项，${batch.length - done} 项未完成：${failure}` : `已处理 ${done} 项`,
+      !!failure,
+    );
+  }
+});
 function updateSelected() {
   const available = visibleAvailable;
   $('selected-count').textContent = selected.size;
   $('zip').disabled = selected.size === 0;
+  $('delete-selected').disabled = deleting || !selected.size || authorizationDisconnected;
   $('select-all').checked = available.length > 0 && available.every((f) => selected.has(f.id));
   $('select-all').indeterminate = available.some((f) => selected.has(f.id)) && !$('select-all').checked;
 }
@@ -298,7 +350,7 @@ function disconnectAuthorization() {
       t.state = 'paused';
       t.speed = 0;
       t.error = '授权已变更，请刷新网页后再继续';
-      t.xhr?.abort();
+      abortChunks(t);
       updateTask(t);
     }
   }
@@ -535,7 +587,7 @@ function renderTotal() {
     speed = tasks.reduce((n, t) => n + (t.speed || 0), 0);
   $('total-progress').value = total ? (loaded / total) * 100 : tasks.length ? (done / tasks.length) * 100 : 0;
   $('total-label').textContent =
-    `${bytes(loaded)} / ${bytes(total)} · 完成 ${done}/${tasks.length} · ${bytes(speed)}/s · 并发 ${workers}/2`;
+    `${bytes(loaded)} / ${bytes(total)} · 完成 ${done}/${tasks.length} · ${bytes(speed)}/s · 并发 ${workers + Number(extraLane)}/2`;
 }
 function uuid() {
   const b = new Uint8Array(16);
@@ -601,13 +653,15 @@ async function fingerprint(file) {
   sample.set(meta, first.length + last.length);
   return sha256(sample);
 }
-function chunk(t, offset, blob) {
+const BLOCK = 4 * 1024 * 1024;
+function abortChunks(t) {
+  t.requests?.forEach((xhr) => xhr.abort());
+}
+function chunk(t, offset, blob, ahead) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    t.xhr = xhr;
-    let last = 0,
-      time = performance.now(),
-      idle;
+    t.requests.add(xhr);
+    let idle;
     const watchdog = () => {
       clearTimeout(idle);
       idle = setTimeout(() => {
@@ -617,22 +671,17 @@ function chunk(t, offset, blob) {
     };
     const finish = (error, value) => {
       clearTimeout(idle);
-      t.xhr = null;
+      t.requests.delete(xhr);
       error ? reject(error) : resolve(value);
     };
-    xhr.open('POST', `/api/transfers/${t.id}/chunk?offset=${offset}`);
+    xhr.open('POST', `/api/transfers/${t.id}/chunk?offset=${offset}${ahead ? '&ahead=1' : ''}`);
     xhr.setRequestHeader('X-Lan-Request', '1');
     if (authorizationRevision) xhr.setRequestHeader('X-Lan-Auth-Revision', authorizationRevision);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.responseType = 'json';
     xhr.upload.onprogress = (e) => {
-      const now = performance.now();
-      if (now - time > 100) {
-        t.speed = (e.loaded - last) / ((now - time) / 1000);
-        time = now;
-        last = e.loaded;
-      }
-      t.loaded = offset + e.loaded;
+      t.sent[ahead ? 1 : 0] = e.loaded;
+      t.speed = ((t.sent[0] + t.sent[1]) * 1000) / Math.max(50, performance.now() - t.batchStart);
       watchdog();
       updateTask(t);
     };
@@ -652,6 +701,32 @@ function chunk(t, offset, blob) {
     watchdog();
     xhr.send(blob);
   });
+}
+async function sendBlocks(t, offset) {
+  const split = Math.min(offset + BLOCK, t.size);
+  const dual = workers === 1 && split < t.size;
+  const end = dual ? Math.min(split + BLOCK, t.size) : split;
+  t.batchStart = performance.now();
+  t.sent = [0, 0];
+  t.requests = new Set();
+  if (dual) extraLane = true;
+  try {
+    const sends = [chunk(t, offset, t.file.slice(offset, split), false)];
+    if (dual) sends.push(chunk(t, split, t.file.slice(split, end), true));
+    const results = await Promise.all(sends);
+    if (results[0].offset !== split || results.at(-1).offset !== end)
+      throw new Error('手机确认位置异常，请重试续传');
+    t.loaded = end;
+    t.speed = ((end - offset) * 1000) / Math.max(1, performance.now() - t.batchStart);
+  } catch (e) {
+    abortChunks(t);
+    throw e;
+  } finally {
+    if (dual) {
+      extraLane = false;
+      pump();
+    }
+  }
 }
 async function run(t) {
   t.state = 'uploading';
@@ -681,8 +756,7 @@ async function run(t) {
     while (t.loaded < t.size) {
       if (t.state !== 'uploading') return;
       const offset = t.loaded;
-      remote = await chunk(t, offset, t.file.slice(offset, Math.min(offset + 1048576, t.size)));
-      t.loaded = remote.offset;
+      await sendBlocks(t, offset);
       persist();
       updateTask(t);
     }
@@ -711,7 +785,7 @@ async function run(t) {
   }
 }
 function pump() {
-  while (!authorizationDisconnected && workers < 2) {
+  while (!authorizationDisconnected && workers < 2 && !extraLane) {
     const t = tasks.find((t) => t.state === 'waiting' && t.file && !t.running);
     if (!t) break;
     workers++;
@@ -732,11 +806,14 @@ async function pauseTask(t) {
   if (!['waiting', 'uploading'].includes(t.state)) return;
   t.state = 'paused';
   t.speed = 0;
-  t.xhr?.abort();
+  abortChunks(t);
   persist();
   updateTask(t);
   try {
-    await settleAction(t, 'pause');
+    const response = await settleAction(t, 'pause');
+    if (response?.task) t.loaded = response.task.offset;
+    updateTask(t);
+    persist();
   } catch (e) {
     t.error = e.message;
     persist();
@@ -759,7 +836,7 @@ let cancelling = 0;
 function cancelTask(t) {
   if (t.cancelling || ['done', 'cancelled'].includes(t.state)) return;
   t.state = t.localOnly ? 'cancelled' : 'cancel-pending';
-  t.xhr?.abort();
+  abortChunks(t);
   t.speed = 0;
   persist();
   updateTask(t);
@@ -981,7 +1058,7 @@ window.addEventListener('offline', () => {
     if (t.state === 'uploading') {
       t.state = 'failed';
       t.error = '电脑已断网，可重试续传';
-      t.xhr?.abort();
+      abortChunks(t);
       updateTask(t);
     }
   persist();

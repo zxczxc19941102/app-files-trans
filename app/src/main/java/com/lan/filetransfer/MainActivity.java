@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
   private android.graphics.drawable.GradientDrawable cardBackground;
   private ImageView qr;
   private Button startStop;
+  private TextView pairingCode;
   private EditText search;
   private AppState state;
   private List<SharedFile> all = new ArrayList<>();
@@ -113,6 +114,7 @@ public final class MainActivity extends Activity {
     exportNotice = findViewById(R.id.export_notice);
     qr = findViewById(R.id.qr);
     startStop = findViewById(R.id.start_stop);
+    pairingCode = findViewById(R.id.pairing_code);
     search = findViewById(R.id.search);
     qrActionRow = findViewById(R.id.qr_action_row);
     qrCard = findViewById(R.id.qr_card);
@@ -328,6 +330,9 @@ public final class MainActivity extends Activity {
     TransferService.Snapshot service = TransferService.snapshot;
     LinkDisplayPolicy link = service.link;
     boolean live = service.state == ServicePolicy.State.RUNNING;
+    String token = TransferService.settings(this).getString("pairing_token", "");
+    setText(pairingCode, token.isEmpty() ? "" : "配对码 " + token);
+    pairingCode.setVisibility(token.isEmpty() ? View.GONE : View.VISIBLE);
     startStop.setEnabled(true);
     setText(startStop, TransferService.enabled(this) ? "停止服务" : "启动服务");
     setText(status, live ? link.status : service.message);
@@ -482,7 +487,7 @@ public final class MainActivity extends Activity {
               AppState.get(this).importDocument(uri, flags);
               count++;
             } catch (IOException | RuntimeException e) {
-              failure = e.getMessage();
+              failure = e.getMessage() == null ? "无法读取该文件" : e.getMessage();
             }
           int added = count;
           String error = failure;
@@ -586,39 +591,70 @@ public final class MainActivity extends Activity {
     input.setTextSize(24);
     input.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
     panel.addView(input, new LinearLayout.LayoutParams(-1, dp(64)));
-    new AlertDialog.Builder(this)
-        .setTitle("局域网访问授权")
-        .setView(panel)
-        .setMessage("HTTP未加密;仅在可信局域网使用。更改授权后网页需要重新连接。关闭后配对文件隐藏，重新启用后恢复显示。")
-        .setPositiveButton(
-            "保存",
-            (dialog, which) -> {
+    AlertDialog dialog =
+        new AlertDialog.Builder(this)
+            .setTitle("局域网访问授权")
+            .setView(panel)
+            .setMessage("随机码生成后立即生效，手动修改请点保存。更改后网页需重新连接。关闭授权会隐藏配对文件。仅限可信局域网，HTTP 未加密。")
+            .setPositiveButton("保存", null)
+            .setNeutralButton("生成随机码", null)
+            .setNegativeButton("关闭", null)
+            .show();
+    dialog
+        .getButton(AlertDialog.BUTTON_NEUTRAL)
+        .setOnClickListener(
+            v -> {
+              String next;
+              do {
+                next = AccessControl.newPairingCode();
+              } while (next.equals(input.getText().toString())
+                  || next.equals(TransferService.settings(this).getString("pairing_token", "")));
+              setPairing(dialog, input, next, false);
+            });
+    dialog
+        .getButton(AlertDialog.BUTTON_POSITIVE)
+        .setOnClickListener(
+            v -> {
               String code = input.getText().toString().trim();
               if (!code.isEmpty() && !AccessControl.isPairingCode(code)) {
-                toast("请输入完整的4位数字");
+                input.setError("请输入完整的4位数字");
                 return;
               }
-              setPairing(code);
-            })
-        .setNeutralButton("生成随机码", (dialog, which) -> setPairing(AccessControl.newPairingCode()))
-        .setNegativeButton("取消", (dialog, which) -> dialog.dismiss())
-        .show();
+              setPairing(dialog, input, code, true);
+            });
   }
 
-  private void setPairing(String token) {
+  private void setPairing(AlertDialog dialog, EditText input, String token, boolean close) {
+    input.setEnabled(false);
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
     io.execute(
         () -> {
           try {
-            int removed = AppState.get(this).changeAuthorization(token);
+            int hidden = AppState.get(this).changeAuthorization(token);
             main.post(
                 () -> {
-                  String message = token.isEmpty() ? "访问授权已关闭" : "4位配对码已启用";
-                  if (removed > 0) message += "，" + removed + "条配对文件已隐藏（重新启用后恢复）";
-                  toast(message);
+                  if (isDestroyed()) return;
+                  updateConnection();
                   refresh();
+                  if (close) {
+                    dialog.dismiss();
+                    toast(token.isEmpty() ? "授权已关闭，隐藏了 " + hidden + " 个配对文件" : "配对码已保存");
+                  } else {
+                    input.setText(token);
+                    input.setSelection(token.length());
+                  }
                 });
           } catch (IOException error) {
             main.post(() -> toast(error.getMessage()));
+          } finally {
+            main.post(
+                () -> {
+                  if (!dialog.isShowing()) return;
+                  input.setEnabled(true);
+                  dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
+                  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                });
           }
         });
   }
@@ -1048,7 +1084,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onBindViewHolder(FileHolder h, int position) {
       SharedFile f = data.get(position);
-      h.name.setText((pairedFileIds.contains(f.id) ? "\uD83D\uDD10 " : "") + f.displayName);
+      h.name.setText((pairedFileIds.contains(f.id) ? "【配对】" : "") + f.displayName);
       boolean ok = availability.getOrDefault(f.id, false);
       String date = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(f.addedTime));
       h.meta.setText(

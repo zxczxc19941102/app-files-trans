@@ -356,7 +356,9 @@ public final class TransferServer implements AutoCloseable {
         }
         checkAuthorization(c);
         continueRequest(c, r);
-        task = tm.append(id, offset, r.length, c.in);
+        task = "1".equals(r.query.get("ahead"))
+            ? tm.appendAhead(id, offset, r.length, c.in)
+            : tm.append(id, offset, r.length, c.in);
       } else {
         Map<String, Object> input = body(c, r);
         checkAuthorization(c);

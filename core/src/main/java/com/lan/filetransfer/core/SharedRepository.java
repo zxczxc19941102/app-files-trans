@@ -50,10 +50,23 @@ public final class SharedRepository {
         return FileNames.confined(root, file.location);
     }
     public synchronized SharedFile addSaf(String uri, String name, long size, String mime, long modified) throws IOException {
-        for (SharedFile f : files.values()) if (f.source == SharedFile.Source.SAF && f.location.equals(uri)) return f;
+        return addSaf(uri, name, size, mime, modified, null);
+    }
+    public synchronized SharedFile addSaf(String uri, String name, long size, String mime, long modified,
+                                          TransferManager.PairedMarker marker) throws IOException {
+        for (SharedFile f : files.values()) {
+            if (f.source == SharedFile.Source.SAF && f.location.equals(uri)) {
+                if (marker != null) {
+                    marker.mark(f.id);
+                    revision++;
+                }
+                return f;
+            }
+        }
         checkCapacity();
         long now = System.currentTimeMillis();
         SharedFile f = new SharedFile(SharedFile.newId(), FileNames.clean(name), size, safeMime(mime), SharedFile.Source.SAF, uri, now, modified);
+        if (marker != null) marker.mark(f.id);
         LinkedHashMap<String, SharedFile> next = new LinkedHashMap<>(files); next.put(f.id, f); commit(next); return f;
     }
     public static String safeMime(String mime) {

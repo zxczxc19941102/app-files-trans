@@ -33,7 +33,7 @@
           </div>
           <button id="choose" class="choose">选择文件上传</button
           ><input id="file-input" type="file" multiple hidden />
-          <p class="safety">同时上传 2 个文件。刷新后重新选择原文件，即可断点续传。</p>
+          <p class="safety">最多 2 路并发，单个大文件自动并行。刷新后重新选择原文件，即可断点续传。</p>
           <div id="transfer-panel" class="transfer-panel" hidden>
             <div class="total-line">
               <button id="retry-all">重试失败项</button><button id="clear-tasks">清除已结束</button
@@ -58,6 +58,7 @@
             <option value="name">名称 A–Z</option>
             <option value="size">大小 ↓</option></select
           ><button id="refresh">刷新</button
+          ><button id="delete-selected" class="danger" disabled>删除所选</button
           ><button id="zip">ZIP 下载 <span id="selected-count">0</span></button>
         </div>
         <section id="online-devices" class="online-devices" aria-label="在线设备">

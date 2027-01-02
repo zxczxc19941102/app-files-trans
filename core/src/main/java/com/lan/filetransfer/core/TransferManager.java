@@ -24,6 +24,8 @@ public final class TransferManager {
   private String warning = "";
   private int pairedLegacyUploads;
   private boolean pairingTransition;
+  private Task lookahead;
+  private boolean lookaheadAborted;
 
   public synchronized String warning() {
     return warning;
@@ -42,7 +44,7 @@ public final class TransferManager {
       throw new ApiException(
           409, "PAIRED_UPLOAD_BUSY", "Paired uploads are active; retry after they finish");
     for (Task task : tasks.values()) {
-      if (task.pairedTransfer && !terminal(task) && busy.contains(task.id))
+      if (task.pairedTransfer && !terminal(task) && (busy.contains(task.id) || lookahead == task))
         throw new ApiException(
             409,
             "PAIRED_UPLOAD_BUSY",
@@ -321,11 +323,68 @@ public final class TransferManager {
     return new ApiException(409, "PART_DAMAGED", "临时文件缺失或损坏，请取消任务后重新上传");
   }
 
+  // Receive at most one adjacent block ahead of the durable offset, even if it arrives first.
+  public Map<String, Object> appendAhead(String id, long offset, long length, InputStream in)
+      throws IOException {
+    boolean ahead;
+    synchronized (this) {
+      Task t = task(id);
+      ahead = t.offset != offset;
+      if (ahead) {
+        if (offset - t.offset != CHUNK_LIMIT
+            || offset < 0
+            || offset > t.size
+            || length < 1
+            || length > CHUNK_LIMIT
+            || length > t.size - offset
+            || !t.direction.equals("UPLOAD")
+            || terminal(t)
+            || pairingTransition) throw new ApiException(409, "OFFSET_MISMATCH", "预读分块与确认位置不符");
+        if (lookahead != null || !slots.tryAcquire())
+          throw new ApiException(429, "UPLOAD_BUSY", "并行通道忙，请稍后重试");
+        lookahead = t;
+        lookaheadAborted = false;
+      }
+    }
+    if (!ahead) return append(id, offset, length, in);
+    try {
+      byte[] data = new byte[(int) length];
+      new DataInputStream(in).readFully(data);
+      synchronized (this) {
+        long deadline = System.nanoTime() + 10_000_000_000L;
+        while (!lookaheadAborted && (lookahead.offset < offset || busy.contains(id))) {
+          long left = deadline - System.nanoTime();
+          if (left <= 0) throw new ApiException(409, "OFFSET_MISMATCH", "前一块未确认，请续传");
+          try {
+            wait(Math.max(1, left / 1_000_000));
+          } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("服务停止");
+          }
+        }
+        if (lookaheadAborted) throw new ApiException(409, "OFFSET_MISMATCH", "前一块已中断");
+      }
+      return appendBlock(id, offset, length, new ByteArrayInputStream(data), true);
+    } finally {
+      synchronized (this) {
+        lookahead = null;
+        slots.release();
+      }
+    }
+  }
+
   public Map<String, Object> append(String id, long offset, long length, InputStream in)
       throws IOException {
+    return appendBlock(id, offset, length, in, false);
+  }
+
+  private Map<String, Object> appendBlock(
+      String id, long offset, long length, InputStream in, boolean reserved) throws IOException {
     Task t;
     synchronized (this) {
       t = task(id);
+      if (reserved && (lookahead != t || lookaheadAborted))
+        throw new ApiException(409, "OFFSET_MISMATCH", "预读已取消");
       if (t.pairedTransfer && pairingTransition)
         throw new ApiException(409, "PAIRING_TRANSITION", "授权正在切换，请重新连接");
       if (!t.direction.equals("UPLOAD")) throw new ApiException(409, "NOT_UPLOAD", "不是上传任务");
@@ -334,7 +393,7 @@ public final class TransferManager {
       if (offset != t.offset) throw new ApiException(409, "OFFSET_MISMATCH", "偏移不一致，请查询已确认偏移");
       if (length <= 0 || length > CHUNK_LIMIT || length > t.size - t.offset)
         throw new ApiException(400, "INVALID_CHUNK", "分块长度无效（最大4MiB）");
-      if (busy.contains(id) || !slots.tryAcquire())
+      if (busy.contains(id) || (!reserved && !slots.tryAcquire()))
         throw new ApiException(429, "UPLOAD_BUSY", "最多同时处理两个文件，请稍后重试");
       busy.add(id);
       t.state = "UPLOADING";
@@ -400,7 +459,11 @@ public final class TransferManager {
         t.inFlight = 0;
         t.speed = 0;
         busy.remove(id);
-        slots.release();
+        if (!reserved) slots.release();
+        if (lookahead == t) {
+          if (t.offset == old) lookaheadAborted = true;
+          notifyAll();
+        }
       }
     }
   }
@@ -414,6 +477,10 @@ public final class TransferManager {
         throw new ApiException(409, "PAIRING_TRANSITION", "授权正在切换，请重新连接");
       if (!t.direction.equals("UPLOAD")) throw new ApiException(409, "NOT_UPLOAD", "下载请在浏览器操作");
       if (busy.contains(id)) throw new ApiException(409, "TASK_BUSY", "当前分块或校验正在进行，请稍后重试");
+      if (lookahead == t && (action.equals("pause") || action.equals("cancel"))) {
+        lookaheadAborted = true;
+        notifyAll();
+      }
       if (action.equals("complete")) {
         if (t.state.equals("COMPLETED")) return t.json();
         if (t.state.equals("CANCELLED")) throw new ApiException(409, "TASK_CLOSED", "任务已结束");
@@ -502,7 +569,10 @@ public final class TransferManager {
   public synchronized void cleanup(long now) throws IOException {
     for (Iterator<Task> it = tasks.values().iterator(); it.hasNext(); ) {
       Task t = it.next();
-      if (!busy.contains(t.id) && !t.state.equals("COMMITTING") && now - t.updated > TTL) {
+      if (lookahead != t
+          && !busy.contains(t.id)
+          && !t.state.equals("COMMITTING")
+          && now - t.updated > TTL) {
         Files.deleteIfExists(part(t).toPath());
         Files.deleteIfExists(new File(directory, t.id + ".json").toPath());
         it.remove();

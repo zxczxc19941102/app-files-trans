@@ -30,6 +30,8 @@
 | GET | `/api/transfers` | `{success,tasks:[...],active}`；所有有访问授权的 LAN 客户端共享任务列表 |
 | GET | `/api/transfers/{uploadId}` | `{success,task}`，获取服务端确认偏移 |
 
+授权开启时新导入的手机文档也会持久标为配对文件，关闭授权后隐藏。未获得持久读取授权时，只允许重新选取经 MediaStore 验证为本应用导出的指定下载项。
+
 共享项有稳定 `id,displayName,size,mimeType,sourceType,addedTime,lastModified,available,canModify`（`/api/files` 另返回 `pairedTransfer`）。任务有 `uploadId,direction,peer,name,size,offset,inFlight,speed,state,error,updated,fingerprint,sha256`。`offset` 为确认字节；`inFlight` 为当前未确认分块字节（下载时为该响应已发送字节）；`speed` 为当前块/请求平均 B/s，结束置零。设备名由手机型号或客户端自报，不能当设备身份认证。
 
 任务状态包括 WAITING、UPLOADING、PAUSED、FAILED、VERIFYING、COMMITTING、COMPLETED、CANCELLED；下载额外 DOWNLOADING。暂停、停止、刷新后的网页任务使用 paused/failed/needs-file，不自动成功。
@@ -46,6 +48,7 @@
 
 2. GET `/api/transfers/{id}`，以 `task.offset` 为准，不以浏览器上次进度条为准。
 3. POST `/api/transfers/{id}/chunk?offset=<确认偏移>`，body 是原始字节，**Content-Length 必须精确**，单块 1..4194304 字节。成功 200 `{success,task}`（更新确认 offset，inFlight 和 speed 归零）。错位 409 OFFSET_MISMATCH，不覆盖已确认字节。临时文件丢失或长度小于已确认偏移时返回 409 PART_DAMAGED，需取消旧任务并重新上传。并发配额已满时返回 429。断开的分块截回旧 offset，不删除已确认数据。
+   可选参数 `&ahead=1` 允许第二路提前发送紧邻的下一块，其偏移必须等于当前已确认位置或超前恰好 4 MiB。服务端全局只暂存一个预读块（最多 4 MiB，占用一个并发名额），上一块完成持久化后才写入并确认下一块。等待前一块超时或中断时按 GET 返回的 offset 续传。旧客户端无需修改。
 4. POST `/api/transfers/{id}/complete` JSON `{}` 或 `{"sha256":"完整原文件的64位十六进制SHA256"}`。确认完整长度后流式计算摘要，再原子发布、提交共享元数据。成功 200；重复 complete 幂等。未完成 409；摘要不符 422 HASH_MISMATCH，不能出现在共享列表。
 5. POST `/api/transfers/{id}/pause`、`/cancel`，JSON `{}`。暂停保留 part；取消先持久化取消，再移除 part，不发布记录。正在读当前块或校验时 409 TASK_BUSY，应终止连接、等待块回滚后重试。取消确认前不能显示已取消。已经完成的文件不能通过任务取消来删除，应调用共享文件管理 API。
 6. 对 FAILED/PAUSED 任务重试：再次查询 offset，再 POST chunk/complete。刷新页面之后 File 权限丢失，网页要求重选同一原文件。
