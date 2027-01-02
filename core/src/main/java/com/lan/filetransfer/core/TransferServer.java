@@ -266,10 +266,9 @@ public final class TransferServer implements AutoCloseable {
       return;
     }
     if (r.path.equals("/api/health")) {
+      Map<String, Object> health;
       synchronized (auth == null ? this : auth) {
-        json(
-            c,
-            200,
+        health =
             map(
                 "success",
                 true,
@@ -280,8 +279,9 @@ public final class TransferServer implements AutoCloseable {
                 "authRequired",
                 auth != null && auth.enabled(),
                 "authRevision",
-                auth == null ? "none" : auth.revision()));
+                auth == null ? "none" : auth.revision());
       }
+      json(c, 200, health);
       return;
     }
     if (r.path.startsWith("/api/") && auth != null)

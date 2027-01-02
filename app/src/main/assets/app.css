@@ -519,10 +519,15 @@ dialog input {
   .online-devices {
     margin: 12px 0;
   }
+  colgroup {
+    display: none;
+  }
+  table,
   thead,
   tbody,
   tr {
     display: block;
+    width: 100%;
   }
   thead th {
     display: none;
@@ -532,6 +537,7 @@ dialog input {
   }
   tbody tr {
     display: grid;
+    column-gap: 8px;
     grid-template-columns: minmax(0, 1fr) auto;
     border-bottom: 1px solid var(--line);
     padding: 10px 0;

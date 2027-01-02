@@ -284,6 +284,7 @@ public final class MainActivity extends Activity {
             main.post(
                 () -> {
                   if (isDestroyed()) return;
+                  fileReadFailed = true;
                   emptyText.setText("读取失败，请检查文件授权");
                   storage.setText("暂时无法读取共享文件，已保留上次列表");
                 });
@@ -297,13 +298,17 @@ public final class MainActivity extends Activity {
     if (!value.contentEquals(view.getText())) view.setText(value);
   }
 
+  private boolean fileReadFailed;
+
   private void showFiles(AppState app, FilePanelSnapshot panel) {
     if (!panel.authRevision.equals(app.authorization().revision())) return;
     boolean changed =
-        state == null
+        fileReadFailed
+            || state == null
             || !all.equals(panel.files)
             || !availability.equals(panel.available)
             || !pairedFileIds.equals(panel.paired);
+    fileReadFailed = false;
     state = app;
     setText(storage, panel.storage);
     storage.setContentDescription(panel.path + " · " + panel.storage);

@@ -79,6 +79,7 @@ async function api(path, method = 'GET', data, timeout = 20000) {
     if (authorizationDisconnected && path !== '/api/health')
       throw new Error('授权已变更，请刷新网页重新连接');
     if (!response.ok || !result.success) {
+      if (response.status === 401) $('transfer-panel').hidden = true;
       const error = new Error(result.message || `请求失败 HTTP ${response.status}`);
       error.code = result.code;
       error.status = response.status;
@@ -256,6 +257,9 @@ async function refresh(user = false) {
     const full = user || revision === null || Date.now() - lastFull > 30000;
     const response = await api('/api/files' + (full ? '' : '?revision=' + revision));
     if (authorizationDisconnected) return;
+    if (taskKey && !historyReady) await restoreTasks();
+    if (authorizationDisconnected) return;
+    $('transfer-panel').hidden = !tasks.length;
     revision = response.revision;
     if (full) lastFull = Date.now();
     if (!response.unchanged) {
@@ -286,6 +290,7 @@ async function refresh(user = false) {
 function disconnectAuthorization() {
   if (authorizationDisconnected) return;
   authorizationDisconnected = true;
+  $('transfer-panel').hidden = true;
   clearFiles();
   renderDevices([], false);
   for (const t of tasks) {
@@ -308,8 +313,10 @@ async function watchAuthorization() {
   healthPending = true;
   try {
     const health = await api('/api/health');
-    if (authorizationRevision === null) authorizationRevision = health.authRevision;
-    else if (authorizationRevision !== health.authRevision) disconnectAuthorization();
+    if (authorizationRevision === null) {
+      authorizationRevision = health.authRevision;
+      taskKey = TASK_KEY + ':' + health.installId;
+    } else if (authorizationRevision !== health.authRevision) disconnectAuthorization();
   } catch (error) {
     if (!authorizationDisconnected) connection(error.message, true);
   } finally {
@@ -442,10 +449,20 @@ $('select-all').addEventListener('change', () => {
 });
 // Only metadata is persisted: browsers cannot silently reopen a File after refresh on LAN HTTP.
 const TASK_KEY = 'lan-transfer-tasks-v2';
+let taskKey,
+  historyReady = false,
+  saveQueued = false;
+$('choose').disabled = true;
 function persist() {
+  if (!historyReady || saveQueued) return;
+  saveQueued = true;
+  queueMicrotask(saveTasks);
+}
+function saveTasks() {
+  saveQueued = false;
   try {
     localStorage.setItem(
-      TASK_KEY,
+      taskKey,
       JSON.stringify(
         tasks.map(({ id, name, size, lastModified, fingerprint, loaded, state, error }) => ({
           id,
@@ -486,6 +503,7 @@ function taskView(t) {
   updateTask(t);
 }
 function updateTask(t) {
+  if (['done', 'cancelled'].includes(t.state)) t.file = null;
   if (!t.elements) return;
   const pct = t.size
     ? Math.min(100, Math.floor(((t.loaded || 0) / t.size) * 100))
@@ -699,7 +717,8 @@ function pump() {
     workers++;
     active = true;
     t.running = true;
-    run(t).finally(() => {
+    t.localOnly = false;
+    t.finished = run(t).finally(() => {
       t.running = false;
       workers--;
       active = workers > 0;
@@ -729,29 +748,50 @@ async function settleAction(t, action) {
     try {
       return await api(`/api/transfers/${t.id}/${action}`, 'POST', {});
     } catch (e) {
-      if (e.code === 'TASK_NOT_FOUND') return;
+      if (e.code === 'TASK_NOT_FOUND' && action === 'pause') return;
       if (e.code !== 'TASK_BUSY' || i === 7) throw e;
       await new Promise((r) => setTimeout(r, 250));
     }
   }
 }
-async function cancelTask(t) {
-  if (['done', 'cancelled'].includes(t.state)) return;
-  t.state = 'cancel-pending';
+const cancellations = [];
+let cancelling = 0;
+function cancelTask(t) {
+  if (t.cancelling || ['done', 'cancelled'].includes(t.state)) return;
+  t.state = t.localOnly ? 'cancelled' : 'cancel-pending';
   t.xhr?.abort();
   t.speed = 0;
   persist();
   updateTask(t);
+  if (t.localOnly) return;
+  t.cancelling = true;
+  cancellations.push(t);
+  drainCancellations();
+}
+function drainCancellations() {
+  while (cancelling < 2 && cancellations.length) {
+    cancelling++;
+    confirmCancel(cancellations.shift()).finally(() => {
+      cancelling--;
+      drainCancellations();
+    });
+  }
+}
+async function confirmCancel(t) {
   try {
-    for (let n = 0; t.running && n < 100; n++) await new Promise((r) => setTimeout(r, 100));
+    await t.finished;
+    if (t.state !== 'cancel-pending') return;
     const result = await settleAction(t, 'cancel');
-    t.state = result?.task?.state === 'COMPLETED' ? 'done' : 'cancelled';
+    if (!['COMPLETED', 'CANCELLED'].includes(result.task?.state)) throw new Error('等待手机确认');
+    t.state = result.task.state === 'COMPLETED' ? 'done' : 'cancelled';
     t.error = '';
   } catch (e) {
     t.error = '取消尚未确认，重连后将继续取消：' + e.message;
+  } finally {
+    t.cancelling = false;
+    persist();
+    updateTask(t);
   }
-  persist();
-  updateTask(t);
 }
 function retryTask(t) {
   if (t.running) return;
@@ -769,7 +809,7 @@ function retryTask(t) {
   pump();
 }
 async function enqueue(list) {
-  if (authorizationDisconnected) return;
+  if (authorizationDisconnected || !historyReady) return;
   const batch = [...list];
   if (batch.length > 500 || tasks.length + batch.length > 1000) {
     notify('一次最多500项，任务中心最多1000项；可清除已结束记录后再添加', true);
@@ -779,6 +819,7 @@ async function enqueue(list) {
   try {
     for (const file of batch) {
       const fp = await fingerprint(file);
+      if (authorizationDisconnected) return;
       let t = tasks.find(
         (t) =>
           t.fingerprint === fp &&
@@ -794,6 +835,7 @@ async function enqueue(list) {
         updateTask(t);
       } else {
         t = {
+          localOnly: true,
           id: uuid(),
           name: file.name,
           size: file.size,
@@ -834,7 +876,7 @@ async function reconcileTasks() {
     for (const t of tasks) {
       if (t.running) continue;
       if (t.state === 'cancel-pending') {
-        await cancelTask(t);
+        cancelTask(t);
         continue;
       }
       const r = remote.get(t.id);
@@ -949,28 +991,40 @@ window.addEventListener('online', () => {
   refresh(true);
   reconcileTasks();
 });
-try {
-  const saved = JSON.parse(localStorage.getItem(TASK_KEY) || '[]');
-  if (!Array.isArray(saved) || saved.length > 1000) throw new Error('任务格式错误');
-  tasks = saved
-    .filter(
-      (t) =>
-        typeof t.name === 'string' &&
-        Number.isSafeInteger(t.size) &&
-        t.size >= 0 &&
-        /^[0-9a-f-]{36}$/.test(t.id) &&
-        typeof t.fingerprint === 'string',
-    )
-    .map((t) => ({
-      ...t,
-      file: null,
-      speed: 0,
-      state: ['done', 'cancelled', 'cancel-pending'].includes(t.state) ? t.state : 'needs-file',
-    }));
-  tasks.forEach(taskView);
-  $('transfer-panel').hidden = !tasks.length;
-} catch {
-  notify('任务缓存损坏，未自动覆盖原记录；请重新选择文件', true);
+async function restoreTasks() {
+  try {
+    const scoped = localStorage.getItem(taskKey);
+    let saved = JSON.parse(scoped ?? localStorage.getItem(TASK_KEY) ?? '[]');
+    if (!Array.isArray(saved) || saved.length > 1000) throw new Error('任务格式错误');
+    // Legacy records lack an installation ID. Match them against this phone before display.
+    if (scoped === null && saved.length) {
+      const { tasks: remote } = await api('/api/transfers');
+      const known = new Map(remote.map((t) => [t.uploadId, t.fingerprint]));
+      saved = saved.filter((t) => known.get(t.id) === t.fingerprint);
+    }
+    tasks = saved
+      .filter(
+        (t) =>
+          typeof t.name === 'string' &&
+          Number.isSafeInteger(t.size) &&
+          t.size >= 0 &&
+          /^[0-9a-f-]{36}$/.test(t.id) &&
+          typeof t.fingerprint === 'string',
+      )
+      .map((t) => ({
+        ...t,
+        file: null,
+        speed: 0,
+        state: ['done', 'cancelled', 'cancel-pending'].includes(t.state) ? t.state : 'needs-file',
+      }));
+    tasks.forEach(taskView);
+    $('transfer-panel').hidden = !tasks.length;
+  } catch (error) {
+    if (error.status || authorizationDisconnected) throw error;
+    notify('无法恢复任务缓存，请重新选择文件', true);
+  }
+  historyReady = true;
+  $('choose').disabled = false;
 }
 watchAuthorization().then(() => {
   refresh();

@@ -100,12 +100,18 @@ def run():
                 page.locator('tr').filter(has_text=first.name).get_by_role('button',name='下载',exact=True).click()
             down=WORK/'browser-download.bin';info.value.save_as(down);assert digest(down)==digest(first)
             record('browser_download_sha256',{'bytes':first.stat().st_size,'sha256':digest(down)})
+            for width in [320,390,768]:
+                page.set_viewport_size({'width':width,'height':844})
+                assert page.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#file-list tr').offsetWidth>=document.querySelector('.table-scroll').clientWidth*.9"),width
+            page.set_viewport_size({'width':1440,'height':960})
+            record('populated_layout','320, 390, 768 px')
             pause=make_file('pause-refresh.bin',16)
             page.locator('#file-input').set_input_files(str(pause))
             wait_js(page,f"tasks.at(-1).name==={json.dumps(pause.name)}&&tasks.at(-1).loaded>=1048576",timeout=15000)
             row=page.locator('.upload-task').filter(has_text=pause.name)
             row.get_by_role('button',name='暂停',exact=True).click()
             wait_js(page,"tasks.at(-1).state==='paused'&&!tasks.at(-1).running")
+            page.evaluate("localStorage.setItem(TASK_KEY,localStorage.getItem(taskKey));localStorage.removeItem(taskKey);historyReady=false")
             task_id=page.evaluate('tasks.at(-1).id');confirmed=remote(task_id)['offset'];assert confirmed>0
             page.reload(wait_until='networkidle')
             wait_js(page,"tasks.at(-1).state==='needs-file'")
@@ -155,15 +161,26 @@ def run():
             import zipfile as z
             with z.ZipFile(zipfile) as archive:assert len(archive.infolist())==2;assert archive.testzip() is None
             record('browser_selected_zip','Two entries, native download, ZIP CRC verification passed')
+            page.evaluate("""async () => {
+              await enqueue(Array.from({length:100},(_,i)=>new File(['a'],'queued-'+i)));
+              document.getElementById('cancel-all').click()
+            }""")
+            wait_js(page,"tasks.slice(-100).every(t=>t.state==='cancelled'&&!t.file)",timeout=20000)
+            assert page.evaluate('tasks.slice(-100).filter(t=>t.localOnly).length')==98
+            record('batch_cancel','100 files, 98 cancelled before dispatch')
             command('auth')
             page.locator('#refresh').click();wait_js(page,"document.getElementById('connection').textContent.includes('授权')")
             try:http('/api/files');raise AssertionError('Unauthorized access succeeded')
             except urllib.error.HTTPError as error:assert error.code==401
             page.wait_for_function("document.getElementById('connection').textContent.includes('已断开')");page.reload(wait_until='domcontentloaded')
+            wait_js(page,"document.getElementById('connection').textContent.includes('授权')")
+            assert page.locator('.upload-task').count()==0
             page.locator('#pair').click();page.locator('#dialog-input').fill(env['LAN_TEST_PAIRING']);page.locator('#dialog-confirm').click()
             wait_js(page,"!document.getElementById('connection').textContent.includes('授权')",timeout=15000)
+            wait_js(page,'tasks.length>=100')
             command('rotate');page.locator('#refresh').click();wait_js(page,"document.getElementById('connection').textContent.includes('授权')")
             assert page.evaluate('files.length')==0,'Revoked authorization must clear cached file names'
+            assert page.locator('#transfer-panel').is_hidden()
             record('pairing_and_rotation','Unauthorized denied; HttpOnly cookie pairing worked; rotation revoked session')
             page.screenshot(path=str(OUT/'desktop.png'),full_page=True)
             page.set_viewport_size({'width':390,'height':844});page.screenshot(path=str(OUT/'narrow.png'),full_page=True)
